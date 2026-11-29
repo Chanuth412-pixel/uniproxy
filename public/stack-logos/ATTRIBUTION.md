@@ -1,0 +1,18 @@
+# Stack logo sources
+
+- C#, Selenium, Puppeteer, Playwright, and React use the [Devicon 2.17.0](https://github.com/devicons/devicon/tree/v2.17.0) assets. The MIT notice is included in [devicon-LICENSE.txt](./devicon-LICENSE.txt).
+- The [C++ logo](https://github.com/isocpp/logos/blob/master/cpp_logo.svg) was created by Jeremy Kratz and is displayed under the [Standard C++ Foundation terms](https://isocpp.org/home/terms-of-use).
+- The [FoxyProxy icon](https://github.com/foxyproxy/browser-extension/blob/fc4b878a71acc8fb1a03443c9107e5b6cbce7959/src/image/icon.svg) retains its upstream [GPL-2.0 license](./foxyproxy-LICENSE.txt).
+- The [Ruby logo](https://www.ruby-lang.org/en/about/logo/) is copyright © 2006 Yukihiro Matsumoto and is licensed under [CC BY-SA 2.5](https://creativecommons.org/licenses/by-sa/2.5/).
+- The [JS community logo](https://github.com/voodootikigod/logo.js/blob/master/js.svg) includes its MIT notice in the SVG.
+- The AdsPower logo comes from the [publisher’s logo usage guidelines](https://www.adspower.com/Logo-Usage-Guidelines) and links to [AdsPower](https://www.adspower.com/).
+- The Python Software Foundation provides the [Python logo device](https://www.python.org/community/logos/) for compatibility references under its [trademark usage policy](https://www.python.org/psf/trademarks/).
+
+Names and trademarks belong to their respective owners. Technology tiles use plain text where logo reuse terms could not be verified.
+
+## Additional artwork
+
+- [Gmail](https://github.com/glincker/thesvg/blob/main/public/icons/gmail/default.svg) and [Semrush](https://github.com/glincker/thesvg/blob/main/public/icons/semrush/default.svg) use artwork from theSVG. See [theSVG MIT license](./thesvg-LICENSE.txt).
+- [ParseHub](https://github.com/gilbarbara/logos/blob/main/logos/parsehub.svg) uses artwork distributed by SVG Logos under [CC0 1.0](https://github.com/gilbarbara/logos/blob/main/LICENSE.txt).
+
+The marks identify the listed technologies and belong to their respective owners.
