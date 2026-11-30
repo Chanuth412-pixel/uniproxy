@@ -4,44 +4,56 @@ import { eligibleOffers, formatTotal, getOfferTitle, meetsMinimum, optionLabel, 
 import { availableProductIds, isProductAvailable } from "./product-availability";
 import { products, type ProductId } from "./products";
 import { supplierSnapshot as source } from "./supplier-snapshot";
-import type { ChoiceGroup, Extra, Offer, PublicProduct, Variant } from "./types";
+import type { Choice, ChoiceGroup, Extra, Offer, PublicProduct, Variant } from "./types";
 
 const defaultMarkupPercent = 12;
-const markupPercent = Number(process.env.PROXY_MARKUP_PERCENT?.trim() || defaultMarkupPercent);
+export const markupPercent = Number(process.env.PROXY_MARKUP_PERCENT?.trim() || defaultMarkupPercent);
 if (!Number.isFinite(markupPercent) || markupPercent < 0 || markupPercent > 10_000) {
   throw new Error("PROXY_MARKUP_PERCENT must be a number between 0 and 10000.");
 }
 
-type CatalogOffer = {
-  readonly offer: Offer;
+export type CatalogPricingSource = "TEMPORARY_CATALOG" | "CATPROXIES_STORE";
+
+type CatalogPrice<Source extends CatalogPricingSource> = {
   readonly supplierPackageId: string | null;
   readonly catalogBasePriceCents: number;
-  readonly markupPercent: string;
-  readonly pricingSource: "TEMPORARY_CATALOG";
+  readonly pricingSource: Source;
 };
 
-type CatalogVariant = Omit<Variant, "offers"> & { offers: readonly CatalogOffer[] };
+type CatalogOffer<Source extends CatalogPricingSource = "TEMPORARY_CATALOG"> = CatalogPrice<Source> & {
+  readonly offer: Offer;
+  readonly markupPercent: string;
+};
 
-type CatalogRecord = CatalogOffer & {
+type CatalogVariant<Source extends CatalogPricingSource = "TEMPORARY_CATALOG"> =
+  Omit<Variant, "offers"> & { offers: readonly CatalogOffer<Source>[] };
+
+type CatalogRecord<Source extends CatalogPricingSource> = CatalogOffer<Source> & {
   readonly productId: ProductId;
   readonly variantId: string;
   readonly packageId: string;
 };
 
+export type DatacenterCatalogPlan<Source extends CatalogPricingSource> =
+  CatalogPrice<Source> & { days: number; bandwidth: number; ips: number };
+export type Ipv6SpeedCatalogPlan<Source extends CatalogPricingSource> =
+  CatalogPrice<Source> & { speed: number; days: number };
+export type TrafficCatalogPlan<Source extends CatalogPricingSource> =
+  CatalogPrice<Source> & { bandwidth: number };
+
 function sellingPrice(supplierCents: number) {
   return priceWithMarkup(supplierCents, markupPercent);
 }
 
-const periods = {
+const periods: Readonly<Partial<Record<number, string>>> = {
   1: "1 day", 7: "1 week", 30: "1 month", 60: "2 months", 90: "3 months",
-} as const;
-type Period = keyof typeof periods;
+};
 type Pack = readonly [quantity: number, supplierCents: number];
 
-function durationGroup(days: readonly Period[], display: ChoiceGroup["display"]): ChoiceGroup {
+function durationGroup(days: readonly number[], display: ChoiceGroup["display"]): ChoiceGroup {
   return {
     id: "duration", label: "Duration", display,
-    options: days.map((amount) => ({ id: String(amount), label: periods[amount], amount })),
+    options: days.map((amount) => ({ id: String(amount), label: periods[amount] ?? `${amount} days`, amount })),
   };
 }
 
@@ -56,28 +68,45 @@ function ipGroup(counts: readonly number[], kind: "quantity" | "tiles", isp = fa
   };
 }
 
-function makeOffer(choices: Readonly<Record<string, string>>, supplierCents: number, details?: Pick<Offer, "basis" | "extraFees" | "percentageTotals">): CatalogOffer {
+type OfferDetails = Pick<Offer, "basis" | "extraFees" | "percentageTotals">;
+
+function makeCatalogOffer<Source extends CatalogPricingSource>(
+  choices: Readonly<Record<string, string>>, price: CatalogPrice<Source>, details?: OfferDetails,
+): CatalogOffer<Source> {
   return {
-    offer: { id: Object.values(choices).join("."), choices, totalCents: sellingPrice(supplierCents), ...details },
-    supplierPackageId: null,
-    catalogBasePriceCents: supplierCents,
+    offer: { id: Object.values(choices).join("."), choices, totalCents: sellingPrice(price.catalogBasePriceCents), ...details },
+    ...price,
     markupPercent: String(markupPercent),
-    pricingSource: "TEMPORARY_CATALOG",
   };
+}
+
+function temporaryPrice(catalogBasePriceCents: number): CatalogPrice<"TEMPORARY_CATALOG"> {
+  return { supplierPackageId: null, catalogBasePriceCents, pricingSource: "TEMPORARY_CATALOG" };
+}
+
+function makeOffer(choices: Readonly<Record<string, string>>, supplierCents: number, details?: OfferDetails): CatalogOffer {
+  return makeCatalogOffer(choices, temporaryPrice(supplierCents), details);
 }
 
 type VariantOptions = Pick<Variant, "id" | "label" | "description" | "includes" | "defaultOffer" | "fixedTerm" | "fixedTermDays" | "note">;
 
-function trafficVariant(packs: readonly Pack[], variant: VariantOptions): CatalogVariant {
+function trafficCatalogVariant<Source extends CatalogPricingSource>(
+  plans: readonly TrafficCatalogPlan<Source>[], variant: VariantOptions,
+): CatalogVariant<Source> {
   return {
     ...variant,
     heading: "Select your traffic package",
     groups: [{
       id: "traffic", label: "Traffic", display: "tiles",
-      options: packs.map(([amount]) => ({ id: String(amount), label: `${amount.toLocaleString("en-US")} GB`, amount })),
+      options: plans.map(({ bandwidth: amount }) => ({ id: String(amount), label: `${amount.toLocaleString("en-US")} GB`, amount })),
     }],
-    offers: packs.map(([amount, cents]) => makeOffer({ traffic: String(amount) }, cents, { basis: { amount, unit: "GB" } })),
+    offers: plans.map(({ bandwidth: amount, ...price }) =>
+      makeCatalogOffer({ traffic: String(amount) }, price, { basis: { amount, unit: "GB" } })),
   };
+}
+
+function trafficVariant(packs: readonly Pack[], variant: VariantOptions): CatalogVariant {
+  return trafficCatalogVariant(packs.map(([bandwidth, cents]) => ({ bandwidth, ...temporaryPrice(cents) })), variant);
 }
 
 const datacenterExtras: readonly Extra[] = [
@@ -86,44 +115,58 @@ const datacenterExtras: readonly Extra[] = [
   { id: "whitelist", label: "Extra whitelist slots", description: "Use three whitelisted IP addresses instead of one.", kind: "percentage", amount: source.datacenter.addOnPercent },
 ];
 
-function datacenterVariant(): CatalogVariant {
-  const days = [1, 7, 30] as const;
-  const bandwidth = source.datacenter.bandwidth;
-  const quantities = [...new Set(days.flatMap((duration) => source.datacenter.periods[duration].map(([ips]) => ips)))].sort((a, b) => a - b);
-  const offers = days.flatMap((duration) => source.datacenter.periods[duration].flatMap(([ips, prices]) =>
-    prices.flatMap((cents, index) => cents === null ? [] : [makeOffer(
-      { duration: String(duration), bandwidth: String(bandwidth[index]), ips: String(ips) },
-      cents,
-      {
-        basis: { amount: duration, unit: "day" },
-        percentageTotals: [0, 1, 2, 3].map((count) => sellingPrice(cents * (100 + count * source.datacenter.addOnPercent) / 100)),
-      },
-    )])));
+function sortedChoices(amounts: readonly number[]) {
+  return [...new Set(amounts)].sort((a, b) => a - b);
+}
 
+const datacenterBandwidthLabels: Readonly<Partial<Record<number, Pick<Choice, "label" | "note">>>> = {
+  250: { label: "250 GB", note: "Light use" },
+  1000: { label: "1 TB", note: "Everyday work" },
+  5000: { label: "5 TB", note: "High volume" },
+  0: { label: "Unlimited", note: "From 1,000 IPs" },
+};
+
+export function buildDatacenterVariant<Source extends CatalogPricingSource>(plans: readonly DatacenterCatalogPlan<Source>[]): CatalogVariant<Source> {
+  const bandwidth = [...new Set(plans.map((plan) => plan.bandwidth))]
+    .sort((a, b) => Number(a === 0) - Number(b === 0) || a - b);
   return {
     id: "datacenter",
     label: "Datacenter",
     heading: "Build your datacenter plan",
     description: "15,000 IPs across five country pools on a 10 Gbps network.",
     groups: [
-      durationGroup(days, "segment"),
+      durationGroup(sortedChoices(plans.map(({ days }) => days)), "segment"),
       {
         id: "bandwidth", label: "Bandwidth", display: "tiles",
-        options: [
-          { id: "250", label: "250 GB", note: "Light use" },
-          { id: "1000", label: "1 TB", note: "Everyday work" },
-          { id: "5000", label: "5 TB", note: "High volume" },
-          { id: "0", label: "Unlimited", note: "From 1,000 IPs" },
-        ],
+        options: bandwidth.map((amount) => ({
+          id: String(amount), ...(datacenterBandwidthLabels[amount] ?? { label: `${amount.toLocaleString("en-US")} GB` }),
+        })),
       },
-      ipGroup(quantities, "quantity"),
+      ipGroup(sortedChoices(plans.map(({ ips }) => ips)), "quantity"),
     ],
-    offers,
+    offers: plans.map(({ days, bandwidth: gb, ips, ...price }) => {
+      const entry = makeCatalogOffer(
+        { duration: String(days), bandwidth: String(gb), ips: String(ips) },
+        price, { basis: { amount: days, unit: "day" } },
+      );
+      entry.offer.percentageTotals = [
+        entry.offer.totalCents,
+        ...[1, 2, 3].map((count) => sellingPrice(price.catalogBasePriceCents * (100 + count * source.datacenter.addOnPercent) / 100)),
+      ];
+      return entry;
+    }),
     defaultOffer: "30.1000.1000",
     extras: datacenterExtras,
     includes: ["10 Gbps network", "HTTP, SOCKS5 and UDP", "Username and password or IP binding", "Static or rotating per connection", "IP allocation by country"],
     note: "Split your IPs across the listed countries in the checkout preview.",
   };
+}
+
+function datacenterVariant(): CatalogVariant {
+  return buildDatacenterVariant(([1, 7, 30] as const).flatMap((days) => source.datacenter.periods[days].flatMap(([ips, prices]) =>
+    prices.flatMap((cents, index) => cents === null ? [] : [{
+      days, ips, bandwidth: source.datacenter.bandwidth[index], ...temporaryPrice(cents),
+    }]))));
 }
 
 function ispVariant(tier: "standard" | "clean"): CatalogVariant {
@@ -160,6 +203,33 @@ function ispVariant(tier: "standard" | "clean"): CatalogVariant {
 }
 
 const ipv6Includes = ["Rotating or static sessions", "Country targeting", "HTTP and SOCKS5", "Username and password authentication"];
+
+export function buildIpv6SpeedVariant<Source extends CatalogPricingSource>(plans: readonly Ipv6SpeedCatalogPlan<Source>[]): CatalogVariant<Source> {
+  return {
+    id: "speed", label: "Unlimited", heading: "Pick your speed", description: "Unlimited traffic at a fixed speed.",
+    groups: [
+      { id: "speed", label: "Connection speed", display: "tiles", options: sortedChoices(plans.map(({ speed }) => speed)).map((amount) => ({
+        id: String(amount), amount, label: amount === 1000 ? "1 Gbps" : `${amount} Mbps`,
+      })) },
+      durationGroup(sortedChoices(plans.map(({ days }) => days)), "tiles"),
+    ],
+    offers: plans.map(({ speed, days, ...price }) =>
+      makeCatalogOffer({ speed: String(speed), duration: String(days) }, price, { basis: { amount: days, unit: "day" } })),
+    defaultOffer: "30.1",
+    includes: ["Unlimited traffic", ...ipv6Includes],
+    durationCards: true,
+  };
+}
+
+export const ipv6TrafficTermDays = 30;
+
+export function buildIpv6TrafficVariant<Source extends CatalogPricingSource>(plans: readonly TrafficCatalogPlan<Source>[]): CatalogVariant<Source> {
+  return trafficCatalogVariant(plans, {
+    id: "traffic", label: "Per GB", description: "IPv6 traffic packages for a 30-day term.",
+    defaultOffer: "100", fixedTerm: "30 days", fixedTermDays: ipv6TrafficTermDays, includes: ipv6Includes,
+  });
+}
+
 const buildPlans: Record<ProductId, () => readonly CatalogVariant[]> = {
   residential: () => [
     trafficVariant(source.residential.standard, {
@@ -187,24 +257,10 @@ const buildPlans: Record<ProductId, () => readonly CatalogVariant[]> = {
   })],
   isp: () => [ispVariant("standard"), ispVariant("clean")],
   ipv6: () => [
-    {
-      id: "speed", label: "Unlimited", heading: "Pick your speed", description: "Unlimited traffic at a fixed speed.",
-      groups: [
-        { id: "speed", label: "Connection speed", display: "tiles", options: source.ipv6.speed.map(([amount]) => ({
-          id: String(amount), amount, label: amount === 1000 ? "1 Gbps" : `${amount} Mbps`,
-        })) },
-        durationGroup([1, 7, 30], "tiles"),
-      ],
-      offers: source.ipv6.speed.flatMap(([speed, prices]) => ([1, 7, 30] as const).map((duration, index) =>
-        makeOffer({ speed: String(speed), duration: String(duration) }, prices[index], { basis: { amount: duration, unit: "day" } }))),
-      defaultOffer: "30.1",
-      includes: ["Unlimited traffic", ...ipv6Includes],
-      durationCards: true,
-    },
-    trafficVariant(source.ipv6.traffic, {
-      id: "traffic", label: "Per GB", description: "IPv6 traffic packages for a 30-day term.",
-      defaultOffer: "100", fixedTerm: "30 days", fixedTermDays: 30, includes: ipv6Includes,
-    }),
+    buildIpv6SpeedVariant(source.ipv6.speed.flatMap(([speed, prices]) => ([1, 7, 30] as const).map((days, index) => ({
+      speed, days, ...temporaryPrice(prices[index]),
+    })))),
+    buildIpv6TrafficVariant(source.ipv6.traffic.map(([bandwidth, cents]) => ({ bandwidth, ...temporaryPrice(cents) }))),
   ],
   dedicated: () => source.dedicated.categories.map((category) => {
     const packs = source.dedicated.packs[category.pack];
@@ -226,16 +282,24 @@ function catalogKey(productId: string, variantId: string, packageId: string) {
   return JSON.stringify([productId, variantId, packageId]);
 }
 
-export function buildCatalog(plansByProduct: Readonly<Partial<Record<ProductId, readonly CatalogVariant[]>>>) {
+export class DuplicateCatalogPackageError extends Error {
+  constructor(key: string) {
+    super(`Duplicate catalog package ${key}.`);
+  }
+}
+
+export function buildCatalog<Source extends CatalogPricingSource>(
+  plansByProduct: Readonly<Partial<Record<ProductId, readonly CatalogVariant<Source>[]>>>,
+) {
   const publicProducts = new Map<ProductId, PublicProduct>();
-  const records = new Map<string, CatalogRecord>();
+  const records = new Map<string, CatalogRecord<Source>>();
 
   for (const productId of Object.keys(plansByProduct) as ProductId[]) {
     const variants = (plansByProduct[productId] ?? []).map(({ offers, ...variant }) => {
       const publicOffers = offers.map((entry) => {
         const packageId = entry.offer.id;
         const key = catalogKey(productId, variant.id, packageId);
-        if (records.has(key)) throw new Error(`Duplicate catalog package ${key}.`);
+        if (records.has(key)) throw new DuplicateCatalogPackageError(key);
         records.set(key, { ...entry, productId, variantId: variant.id, packageId });
         return entry.offer;
       });
@@ -259,10 +323,10 @@ export function buildCatalog(plansByProduct: Readonly<Partial<Record<ProductId, 
   };
 }
 
-export type Catalog = ReturnType<typeof buildCatalog>;
-export const pricingCatalog = buildCatalog(
+export const pricingCatalog = buildCatalog<"TEMPORARY_CATALOG">(
   Object.fromEntries(availableProductIds.map((id) => [id, buildPlans[id]()] as const)),
 );
+export type Catalog<Source extends CatalogPricingSource = "TEMPORARY_CATALOG"> = ReturnType<typeof buildCatalog<Source>>;
 export const { getAvailableProduct, getPricingProducts } = pricingCatalog;
 
 export function getStartingTotal(product: PublicProduct) {

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { Catalog } from "../catalog/catalog.server";
+import type { Catalog, CatalogPricingSource } from "../catalog/catalog.server";
 import { resolveCheckoutSelection } from "../catalog/checkout-link";
 import { datacenterLocations } from "../catalog/locations";
 import { getOfferTitle, optionLabel } from "../catalog/pricing";
@@ -61,12 +61,12 @@ export function readOrderRequest(form: FormData): OrderRequest | OrderError {
   return { selection, product, allocation, idempotencyKey: idempotencyKey.toLowerCase(), requestFingerprint };
 }
 
-export function validateOrderRequest(request: OrderRequest, catalog: Catalog) {
+export function validateOrderSelection<Source extends CatalogPricingSource>(request: OrderRequest, catalog: Catalog<Source>) {
   const product = catalog.getAvailableProduct(request.product);
   const selection = product && resolveCheckoutSelection(product, request.selection);
   if (!selection) return { error: "This package or its add-ons are unavailable. Return to Purchase Plans to choose another package." };
 
-  const { variant, offer, quote } = selection;
+  const { variant, offer } = selection;
   const pricing = catalog.getOrderCatalogPricing(request.product, variant.id, offer.id);
   const datacenter = request.product === "datacenter";
   const durationDays = variant.fixedTermDays ?? Number(offer.choices.duration);
@@ -83,6 +83,14 @@ export function validateOrderRequest(request: OrderRequest, catalog: Catalog) {
     return { error: `Allocate exactly ${ipQuantity.toLocaleString("en-US")} IPs across the listed countries.` };
   }
 
+  return { selection, pricing, durationDays, bandwidthGb, ipQuantity };
+}
+
+export function validateOrderRequest(request: OrderRequest, catalog: Catalog) {
+  const validated = validateOrderSelection(request, catalog);
+  if (!validated.selection) return { error: validated.error };
+  const { selection: { variant, offer, quote }, pricing, durationDays, bandwidthGb, ipQuantity } = validated;
+  const datacenter = request.product === "datacenter";
   const options = variant.groups.map((group) => ({
     id: group.id, label: group.label, selection: optionLabel(group, offer), value: offer.choices[group.id],
   }));
