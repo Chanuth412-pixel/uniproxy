@@ -1,11 +1,11 @@
 import type { Metadata } from "next";
 import { unstable_rethrow } from "next/navigation";
 import { Suspense } from "react";
-import { CheckoutQuote } from "../components/catalog/checkout-quote";
-import { ButtonLink, Icon, IconTile, PageLink } from "../components/ui";
-import { getCurrentUser } from "../lib/auth/session.server";
-import { getCheckoutContext } from "../lib/catalog/checkout-context.server";
-import { accountHref, editSelectionHref, toCheckoutQuery, type CheckoutParameters } from "../lib/catalog/checkout-link";
+import { CheckoutQuote } from "../../components/catalog/checkout-quote";
+import { ButtonLink, Icon, IconTile, PageLink } from "../../components/ui";
+import { readRequestUser } from "../../lib/auth/authorization.server";
+import { getCheckoutContext } from "../../lib/catalog/checkout-context.server";
+import { accountHref, editSelectionHref, toCheckoutQuery, type CheckoutParameters } from "../../lib/catalog/checkout-link";
 
 export const metadata: Metadata = { title: "Checkout Preview | UniProxy", robots: { index: false, follow: false } };
 
@@ -23,13 +23,15 @@ function CheckoutState({ empty }: { empty: boolean }) {
 }
 
 async function CheckoutAccountLinks({ query }: { query: URLSearchParams }) {
-  const user = await getCurrentUser().catch((error: unknown) => {
+  const user = await readRequestUser().catch((error: unknown) => {
     unstable_rethrow(error);
     return null;
   });
 
   if (user) {
-    return <ButtonLink href={user.role === "ADMIN" ? "/admin" : "/dashboard"}>Go to your account</ButtonLink>;
+    return user.role === "CUSTOMER"
+      ? <ButtonLink href={`/dashboard/buy/checkout?${query}`}>Continue to test checkout</ButtonLink>
+      : <ButtonLink href="/admin">Go to your account</ButtonLink>;
   }
 
   return (

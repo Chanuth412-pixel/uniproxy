@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { availableProductIds, isProductAvailable } from "../app/lib/catalog/product-availability.ts";
 import {
-  calculateQuote, eligibleOffers, formatRate, formatTotal, getOfferChoices, selectOffer, sellingPrice,
+  calculateQuote, eligibleOffers, formatRate, formatTotal, getOfferChoices, priceWithMarkup, selectOffer,
 } from "../app/lib/catalog/pricing.ts";
+
+const sellingPrice = (cents) => priceWithMarkup(cents, 12);
 
 test("applies a 12% markup once and rounds to the nearest selling cent", () => {
   assert.equal(sellingPrice(1800), 2016);

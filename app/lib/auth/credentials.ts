@@ -1,5 +1,5 @@
 export const minimumPasswordLength = 8;
-const maximumPasswordLength = 128;
+export const maximumPasswordLength = 128;
 
 export function normalizeEmail(value: unknown) {
   if (typeof value !== "string" || value.length > 254) return null;

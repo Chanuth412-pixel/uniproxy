@@ -263,6 +263,28 @@
 .dash-plain-state .dash-empty { min-height: 285px; }
 .dash-record-heading { padding: 9px 13px; border-bottom: 1px solid var(--border); }
 
+.dash-order-section-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.dash-recent-orders { margin-top: var(--dash-gap); }
+.dash-order-table-wrap { overflow-x: auto; }
+.dash-order-pagination { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 9px 13px; border-top: 1px solid var(--border); }
+.dash-order-table { width: 100%; border-collapse: collapse; text-align: left; font-size: .875rem; white-space: nowrap; }
+.dash-order-table th, .dash-order-table td { padding: 9px 13px; border-bottom: 1px solid var(--border); }
+.dash-order-table thead th { color: var(--muted); background: var(--dash-inset); font-weight: 620; }
+.dash-order-table tbody tr:last-child > * { border-bottom: 0; }
+.dash-order-table th[scope="row"] { white-space: normal; overflow-wrap: anywhere; min-width: 10ch; }
+.dash-order-table td > strong { display: block; }
+.dash-order-table td > strong + span, .dash-order-note { color: var(--muted); }
+.dash-order-price { font-variant-numeric: tabular-nums; }
+.dash-order-status { display: inline-block; padding: 2px 8px; border-radius: 999px; background: var(--dash-selected-background); color: var(--green); font-size: .8125rem; font-weight: 650; }
+.dash-order-link { color: var(--green); font-size: .875rem; font-weight: 650; text-decoration: underline; text-underline-offset: .16em; }
+.dash-order-link:hover { text-decoration-thickness: 2px; }
+.dash-order-back { display: inline-block; margin-bottom: var(--dash-gap); }
+.dash-order-note, .dash-order-addons { margin-top: 8px; }
+.dash-order-addons { padding-inline-start: 20px; list-style: disc; font-size: .875rem; }
+.dash-info-panel[aria-labelledby="order-configuration"] > h3 { margin-block: 12px 4px; font-size: .875rem; font-weight: 650; }
+.dash-order-error { margin-bottom: var(--dash-gap); padding: 9px 13px; color: var(--coral); font-size: .875rem; }
+.dash-checkout .button:disabled { cursor: wait; opacity: .72; }
+
 .dash-panel-grid { align-items: start; }
 .dash-info-panel { padding: 13px; }
 .dash-info-heading { display: flex; align-items: center; gap: 9px; margin-bottom: 9px; }

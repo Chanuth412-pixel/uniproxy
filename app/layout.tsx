@@ -1,13 +1,9 @@
 import type { Metadata } from "next";
 import localFont from "next/font/local";
-import { PublicChrome } from "./components/home/public-chrome";
-import { SiteFooter } from "./components/home/site-footer";
-import { SiteHeader } from "./components/home/site-header";
 import "./globals.css";
 import "./components/home/home.css";
 import "./components/home/stack-compatibility.css";
 import "./components/support/support-widget.css";
-import { SupportWidget } from "./components/support/support-widget";
 import "./components/catalog/catalog.css";
 
 const geist = localFont({ src: "./fonts/geist-latin.woff2", variable: "--font-geist", display: "swap", weight: "100 900" });
@@ -28,9 +24,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       </head>
       <body id="top">
         <a href="#main" className="skip-link">Skip to content</a>
-        <PublicChrome><SiteHeader /></PublicChrome>
         {children}
-        <PublicChrome><SiteFooter /><SupportWidget /></PublicChrome>
       </body>
     </html>
   );

@@ -48,6 +48,7 @@ export type Variant = {
   includes: readonly string[];
   extras?: readonly Extra[];
   fixedTerm?: string;
+  fixedTermDays?: number;
   note?: string;
   locations?: "isp" | "dedicated";
   countryIds?: readonly string[];

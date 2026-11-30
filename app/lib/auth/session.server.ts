@@ -43,18 +43,27 @@ export async function getCurrentUser() {
   const tokenHash = readTokenHash((await cookies()).get(cookieName)?.value);
   if (!tokenHash) return null;
 
-  const session = await getDatabase().session.findFirst({
-    where: { tokenHash, expiresAt: { gt: new Date() } },
-    select: { user: { select: { id: true, email: true, role: true, createdAt: true } } },
-  });
-
-  return session?.user ?? null;
+  try {
+    const session = await getDatabase().session.findFirst({
+      where: { tokenHash, expiresAt: { gt: new Date() } },
+      select: { user: { select: { id: true, email: true, role: true, createdAt: true } } },
+    });
+    return session?.user ?? null;
+  } catch {
+    throw new Error("Account information is temporarily unavailable. Try again shortly.");
+  }
 }
 
 export async function endSession() {
   const store = await cookies();
   const tokenHash = readTokenHash(store.get(cookieName)?.value);
-  if (tokenHash) await getDatabase().session.deleteMany({ where: { tokenHash } });
+  if (tokenHash) {
+    try {
+      await getDatabase().session.deleteMany({ where: { tokenHash } });
+    } catch {
+      throw new Error("Could not log out. Try again shortly.");
+    }
+  }
 
   store.set(cookieName, "", { ...cookieOptions, maxAge: 0 });
 }

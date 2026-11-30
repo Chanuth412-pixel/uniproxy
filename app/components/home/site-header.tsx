@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { AccountLinks } from "../auth/account-links";
+import { AccountNavigationContext } from "../auth/account-links";
 import { toggleColorTheme } from "../theme";
 import { Brand, ButtonLink, Icon, IconTile, PageLink, type IconName } from "../ui";
 import { useCases } from "./content";
@@ -25,7 +25,7 @@ const menuLinks: Record<MenuName, readonly MenuItem[]> = {
   ],
 };
 
-export function SiteHeader() {
+export function SiteHeader({ desktopAccount, mobileAccount }: { desktopAccount: ReactNode; mobileAccount: ReactNode }) {
   const [activeMenu, setActiveMenu] = useState<MenuName | null>(null);
   const [mobileOpen, setMobileOpen] = useState(false);
   const header = useRef<HTMLElement>(null);
@@ -123,14 +123,14 @@ export function SiteHeader() {
               {menu("Resources")}
               <a href="#contact" className="nav-link" onClick={closeMenus} onPointerEnter={() => { if (!mobileOpen) setActiveMenu(null); }}>Contact</a>
               <div className="mobile-account">
-                <AccountLinks mobile onNavigate={closeMenus} />
+                <AccountNavigationContext value={closeMenus}>{mobileAccount}</AccountNavigationContext>
               </div>
             </nav>
             <div className="nav-actions">
               <button type="button" className="icon-button theme-button" aria-label="Toggle color theme" onClick={toggleColorTheme}>
                 <Icon name="sun" className="theme-sun" /><Icon name="moon" className="theme-moon" />
               </button>
-              <AccountLinks onNavigate={closeMenus} />
+              <AccountNavigationContext value={closeMenus}>{desktopAccount}</AccountNavigationContext>
               <button
                 type="button"
                 className="icon-button mobile-toggle"

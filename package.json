@@ -7,7 +7,10 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
+    "test:auth": "tsx --tsconfig tests/tsconfig.orders.json --test tests/auth.test.mjs",
     "test:pricing": "node --test tests/pricing.test.mjs",
+    "test:orders": "tsx --tsconfig tests/tsconfig.orders.json --test tests/orders.test.mjs",
+    "test:orders:db": "tsx --test tests/orders.db.test.mjs",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate deploy",
     "admin:create": "tsx scripts/create-admin.ts"
@@ -31,5 +34,10 @@
     "tailwindcss": "4.3.3",
     "tsx": "4.20.6",
     "typescript": "^5"
+  },
+  "overrides": {
+    "@prisma/config": {
+      "effect": "3.22.1"
+    }
   }
 }

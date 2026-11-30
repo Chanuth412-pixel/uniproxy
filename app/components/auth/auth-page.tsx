@@ -1,50 +1,89 @@
 import Image from "next/image";
-import { Suspense } from "react";
+import { unstable_rethrow } from "next/navigation";
+import { cache, Suspense, type ReactNode } from "react";
 import mascot from "../../../public/uni-network.webp";
-import { getCheckoutContext } from "../../lib/catalog/checkout-context.server";
-import { accountHref, toCheckoutQuery, type CheckoutParameters } from "../../lib/catalog/checkout-link";
+import { readCheckoutSelection, toCheckoutQuery, type CheckoutParameters } from "../../lib/catalog/checkout-params";
 import { formatTotal, getOfferTitle } from "../../lib/catalog/pricing";
 import { Brand, Icon, PageLink } from "../ui";
 import { AuthForm, type AuthMode } from "./auth-form";
 
-const screens: Record<AuthMode, { title: string; description: string }> = {
+type AuthPageMode = AuthMode | "recovery";
+
+const screens: Record<AuthPageMode, { title: string; description: string }> = {
   login: { title: "Welcome back", description: "Log in to your UniProxy account." },
   register: { title: "Create your account", description: "Enter your email and choose a password." },
-  recovery: { title: "Reset your password", description: "Enter the email address for your UniProxy account." },
+  recovery: { title: "Password recovery", description: "Password recovery is currently unavailable." },
 };
 
-type AuthPageProps = { mode: AuthMode; searchParams: Promise<CheckoutParameters> };
+type AuthPageProps = { mode: AuthPageMode; searchParams: Promise<CheckoutParameters> };
 
-async function AccountPanel({ mode, searchParams }: AuthPageProps) {
-  const context = getCheckoutContext(toCheckoutQuery(await searchParams));
-  const query = context?.query;
-  const login = accountHref("/login", query);
-  const register = accountHref("/register", query);
+const readAccountSelection = cache(async (searchParams: AuthPageProps["searchParams"]) =>
+  readCheckoutSelection(toCheckoutQuery(await searchParams)),
+);
+
+async function AccountCheckoutSummary({ searchParams }: Pick<AuthPageProps, "searchParams">) {
+  const selection = await readAccountSelection(searchParams);
+  if (!selection) return null;
+
+  let summary: { name: string; offerTitle: string; total: string; href: string };
+  try {
+    // Catalog initialization belongs to the optional summary, including when it fails.
+    const { getCheckoutContext } = await import("../../lib/catalog/checkout-context.server");
+    const context = getCheckoutContext(selection.query);
+    if (!context) return null;
+
+    const { variant, offer, quote } = context.selection;
+    summary = {
+      name: context.product.name,
+      offerTitle: getOfferTitle(variant, offer),
+      total: formatTotal(quote.totalCents),
+      href: `/checkout-preview?${context.query}`,
+    };
+  } catch (error) {
+    unstable_rethrow(error);
+    return null;
+  }
 
   return (
-    <>
-      {context && (
-        <aside className="auth-selection" aria-label="Your checkout selection">
-          <Icon name="cart" />
-          <div>
-            <strong>{context.product.name}</strong>
-            <p>{getOfferTitle(context.selection.variant, context.selection.offer)} · {formatTotal(context.selection.quote.totalCents)}</p>
-            <PageLink href={`/checkout-preview?${context.query}`} className="auth-link">Return to checkout</PageLink>
-          </div>
-        </aside>
-      )}
-      <AuthForm mode={mode} recoveryHref={accountHref("/forgot-password", query)} />
-      <div className="auth-switch">
-        {mode === "login" && <p>New to UniProxy? <PageLink href={register} className="auth-link">Sign up</PageLink></p>}
-        {mode === "register" && <p>Already have an account? <PageLink href={login} className="auth-link">Log in</PageLink></p>}
-        {mode === "recovery" && <p><PageLink href={login} className="auth-link">Back to login</PageLink></p>}
+    <aside className="auth-selection" aria-label="Your checkout selection">
+      <Icon name="cart" />
+      <div>
+        <strong>{summary.name}</strong>
+        <p>{summary.offerTitle} · {summary.total}</p>
+        <PageLink href={summary.href} className="auth-link">Return to checkout</PageLink>
       </div>
-    </>
+    </aside>
+  );
+}
+
+async function CheckoutAwareLink({ href, searchParams, children }: Pick<AuthPageProps, "searchParams"> & {
+  href: string;
+  children: ReactNode;
+}) {
+  const selection = await readAccountSelection(searchParams);
+  return <PageLink href={selection ? `${href}?${selection.query}` : href} className="auth-link">{children}</PageLink>;
+}
+
+function AccountSwitch({ mode, searchParams }: AuthPageProps) {
+  return (
+    <div className="auth-switch">
+      <Suspense fallback={<p role="status">Loading account links…</p>}>
+        {mode === "login" && <p>New to UniProxy? <CheckoutAwareLink href="/register" searchParams={searchParams}>Sign up</CheckoutAwareLink></p>}
+        {mode === "register" && <p>Already have an account? <CheckoutAwareLink href="/login" searchParams={searchParams}>Log in</CheckoutAwareLink></p>}
+        {mode === "recovery" && <p><CheckoutAwareLink href="/login" searchParams={searchParams}>Back to login</CheckoutAwareLink></p>}
+      </Suspense>
+    </div>
   );
 }
 
 export function AuthPage({ mode, searchParams }: AuthPageProps) {
   const { title, description } = screens[mode];
+  const recoveryLink = mode === "login" ? (
+    <Suspense fallback={null}>
+      <CheckoutAwareLink href="/forgot-password" searchParams={searchParams}>Forgot password?</CheckoutAwareLink>
+    </Suspense>
+  ) : undefined;
+
   return (
     <div className="auth-frame">
       <div className="auth-mascot" aria-hidden="true">
@@ -56,13 +95,11 @@ export function AuthPage({ mode, searchParams }: AuthPageProps) {
           <h1 id="auth-heading">{title}</h1>
           <p>{description}</p>
         </header>
-        <p id="auth-preview-notice" className="auth-notice">
-          <Icon name="shield" />
-          <span><strong>Authentication preview.</strong> Account services are pending. Use sample credentials to try the form.</span>
-        </p>
-        <Suspense fallback={<p className="auth-loading" role="status">Loading the account form…</p>}>
-          <AccountPanel mode={mode} searchParams={searchParams} />
+        <Suspense fallback={null}>
+          <AccountCheckoutSummary searchParams={searchParams} />
         </Suspense>
+        {mode !== "recovery" && <AuthForm mode={mode} recoveryLink={recoveryLink} />}
+        <AccountSwitch mode={mode} searchParams={searchParams} />
       </section>
     </div>
   );

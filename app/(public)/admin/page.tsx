@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { AccountArea } from "../components/auth/account-area";
-import { ButtonLink } from "../components/ui";
-import { requireAdmin } from "../lib/auth/authorization.server";
+import { AccountArea } from "../../components/auth/account-area";
+import { ButtonLink } from "../../components/ui";
+import { requireAdmin } from "../../lib/auth/authorization.server";
 
 export const metadata: Metadata = { title: "Administration | UniProxy", robots: { index: false } };
 

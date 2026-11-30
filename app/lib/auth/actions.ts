@@ -1,9 +1,9 @@
 "use server";
 
 import { redirect } from "next/navigation";
-import { getCheckoutContext } from "../catalog/checkout-context.server";
 import { getDatabase } from "../db.server";
 import { isNewPassword, isPasswordInput, isUniqueConstraintError, minimumPasswordLength, normalizeEmail } from "./credentials";
+import { destination } from "./destination";
 import { hashPassword, verifyPassword } from "./password";
 import { allowAuthenticationAttempt } from "./rate-limit.server";
 import { endSession, startSession } from "./session.server";
@@ -15,16 +15,6 @@ type AuthInput = {
 };
 
 type AuthResult = { ok: true; href: string } | { ok: false; message: string };
-
-function destination(search: unknown, role: "CUSTOMER" | "ADMIN") {
-  if (typeof search === "string" && search.length <= 4096) {
-    const query = new URLSearchParams(search);
-    const checkout = getCheckoutContext(query);
-    if (checkout) return `/checkout-preview?${checkout.query}`;
-    if (query.get("next") === "/dashboard") return "/dashboard";
-  }
-  return role === "ADMIN" ? "/admin" : "/dashboard";
-}
 
 export async function authenticate(mode: "login" | "register", input: AuthInput): Promise<AuthResult> {
   if ((mode !== "login" && mode !== "register") || typeof input !== "object" || input === null) {

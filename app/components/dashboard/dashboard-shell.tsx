@@ -2,32 +2,44 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useRef, type ReactNode } from "react";
+import { Suspense, useEffect, useRef, type ReactNode } from "react";
 import { logout } from "../../lib/auth/actions";
 import { Brand, Icon } from "../ui";
 import { dashboardLinks } from "./navigation";
 import { ThemeControl } from "./theme-control";
 
-function SidebarContent({ pathname, onNavigate }: { pathname: string; onNavigate?: () => void }) {
+function SidebarNavigation({ pathname = "", onNavigate }: { pathname?: string; onNavigate?: () => void }) {
+  return (
+    <nav className="dash-nav" aria-label="Buyer dashboard navigation">
+      <p>Main menu</p>
+      <ul>
+        {Object.values(dashboardLinks).map(({ href, label, icon }) => {
+          const current = pathname === href;
+          const active = current || (href !== dashboardLinks.overview.href && pathname.startsWith(`${href}/`));
+          return (
+            <li key={href}>
+              <Link href={href} className="dash-nav-link" data-active={active}
+                aria-current={current ? "page" : active ? "location" : undefined} onNavigate={onNavigate}>
+                <span className="dash-nav-icon"><Icon name={icon} /></span>{label}
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    </nav>
+  );
+}
+
+function ActiveSidebarNavigation({ onNavigate }: { onNavigate?: () => void }) {
+  return <SidebarNavigation pathname={usePathname()} onNavigate={onNavigate} />;
+}
+
+function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
   return (
     <>
-      <nav className="dash-nav" aria-label="Buyer dashboard navigation">
-        <p>Main menu</p>
-        <ul>
-          {Object.values(dashboardLinks).map(({ href, label, icon }) => {
-            const current = pathname === href;
-            const active = current || (href !== dashboardLinks.overview.href && pathname.startsWith(`${href}/`));
-            return (
-              <li key={href}>
-                <Link href={href} className="dash-nav-link" data-active={active}
-                  aria-current={current ? "page" : active ? "location" : undefined} onNavigate={onNavigate}>
-                  <span className="dash-nav-icon"><Icon name={icon} /></span>{label}
-                </Link>
-              </li>
-            );
-          })}
-        </ul>
-      </nav>
+      <Suspense fallback={<SidebarNavigation onNavigate={onNavigate} />}>
+        <ActiveSidebarNavigation onNavigate={onNavigate} />
+      </Suspense>
       <div className="dash-sidebar-footer">
         <Link href="/" className="dash-nav-link" onNavigate={onNavigate}><span className="dash-nav-icon"><Icon name="globe" /></span>Public website</Link>
         <form action={logout}>
@@ -85,7 +97,6 @@ export function DashboardAccountMenu({ email, isAdmin }: { email: string; isAdmi
 }
 
 export function DashboardShell({ account, children }: { account: ReactNode; children: ReactNode }) {
-  const pathname = usePathname();
   const drawer = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
@@ -101,7 +112,7 @@ export function DashboardShell({ account, children }: { account: ReactNode; chil
     <div className="dash-root">
       <aside className="dash-sidebar">
         <div className="dash-sidebar-brand"><Brand /></div>
-        <SidebarContent pathname={pathname} />
+        <SidebarContent />
       </aside>
       <div className="dash-main-column">
         <header className="dash-header">
@@ -126,7 +137,7 @@ export function DashboardShell({ account, children }: { account: ReactNode; chil
               <Icon name="close" />
             </button>
           </div>
-          <SidebarContent pathname={pathname} onNavigate={() => drawer.current?.close()} />
+          <SidebarContent onNavigate={() => drawer.current?.close()} />
         </div>
       </dialog>
     </div>

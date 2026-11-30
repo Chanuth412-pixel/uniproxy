@@ -1,11 +1,11 @@
 import type { Metadata } from "next";
-import { FaqSection } from "../components/faq-section";
-import { ButtonLink, IconTile, PageLink, SectionHeading } from "../components/ui";
-import { PricingTabs } from "../components/catalog/pricing-tabs";
-import { contactHref } from "../components/home/content";
-import { getPricingProducts, getStartingTotal } from "../lib/catalog/catalog.server";
-import { formatTotal } from "../lib/catalog/pricing";
-import { productHref, products, type ProductId } from "../lib/catalog/products";
+import { FaqSection } from "../../components/faq-section";
+import { ButtonLink, IconTile, PageLink, SectionHeading } from "../../components/ui";
+import { PricingTabs } from "../../components/catalog/pricing-tabs";
+import { contactHref } from "../../components/home/content";
+import { getPricingProducts, getStartingTotal } from "../../lib/catalog/catalog.server";
+import { formatTotal } from "../../lib/catalog/pricing";
+import { productHref, products, type ProductId } from "../../lib/catalog/products";
 
 export const metadata: Metadata = {
   title: "Proxy Pricing | UniProxy",

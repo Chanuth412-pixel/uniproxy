@@ -1,12 +1,12 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { Configurator } from "../../components/catalog/configurator";
-import { ProductFeatures, ProductHero, ProductLocations, ProductUses, RelatedProducts } from "../../components/catalog/product-details";
-import { FaqSection } from "../../components/faq-section";
-import { ButtonLink, SectionHeading } from "../../components/ui";
-import { getAvailableProduct } from "../../lib/catalog/catalog.server";
-import { isProductAvailable } from "../../lib/catalog/product-availability";
-import { productHref, productPageIds, products } from "../../lib/catalog/products";
+import { Configurator } from "../../../components/catalog/configurator";
+import { ProductFeatures, ProductHero, ProductLocations, ProductUses, RelatedProducts } from "../../../components/catalog/product-details";
+import { FaqSection } from "../../../components/faq-section";
+import { ButtonLink, SectionHeading } from "../../../components/ui";
+import { getAvailableProduct } from "../../../lib/catalog/catalog.server";
+import { isProductAvailable } from "../../../lib/catalog/product-availability";
+import { productHref, productPageIds, products } from "../../../lib/catalog/products";
 
 type ProductPageProps = { params: Promise<{ slug: string }> };
 

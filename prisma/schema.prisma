@@ -14,6 +14,19 @@ enum Role {
   ADMIN
 }
 
+enum OrderProductType {
+  DATACENTER
+  IPV6
+}
+
+enum OrderStatus {
+  TEST
+}
+
+enum OrderPricingSource {
+  TEMPORARY_CATALOG
+}
+
 model User {
   id           String    @id @default(uuid()) @db.Uuid
   email        String    @unique @db.VarChar(254)
@@ -21,6 +34,38 @@ model User {
   role         Role      @default(CUSTOMER)
   createdAt    DateTime  @default(now()) @db.Timestamptz(3)
   sessions     Session[]
+  orders       Order[]
+}
+
+model Order {
+  id                    String            @id @default(uuid()) @db.Uuid
+  reference             String            @unique @db.VarChar(40)
+  customerId            String            @db.Uuid
+  customer              User              @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  productType           OrderProductType
+  packageId             String            @db.VarChar(64)
+  packageName           String            @db.VarChar(120)
+  supplierPackageId     String?
+  supplierOrderId       String?           @unique
+  configuration         Json
+  durationDays          Int
+  bandwidthGb           Int
+  ipQuantity            Int?
+  countryAllocation     Json
+  addOns                Json
+  catalogBasePriceCents Int
+  markupPercent         Decimal           @db.Decimal(65, 30)
+  sellingPriceCents     Int
+  currency              String            @default("USD") @db.Char(3)
+  status                OrderStatus       @default(TEST)
+  pricingSource         OrderPricingSource @default(TEMPORARY_CATALOG)
+  idempotencyKey        String            @db.Uuid
+  requestFingerprint    String            @db.Char(64)
+  createdAt             DateTime          @default(now()) @db.Timestamptz(3)
+  updatedAt             DateTime          @default(now()) @updatedAt @db.Timestamptz(3)
+
+  @@unique([customerId, idempotencyKey])
+  @@index([customerId, createdAt(sort: Desc), id(sort: Desc)])
 }
 
 model Session {

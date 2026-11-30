@@ -6,7 +6,12 @@ import { DatacenterAllocation } from "./datacenter-allocation";
 
 type CheckoutContext = NonNullable<ReturnType<typeof getCheckoutContext>>;
 
-export function CheckoutQuote({ context, description, children }: { context: CheckoutContext; description: string; children: ReactNode }) {
+export function CheckoutQuote({ context, description, children, forOrder = false }: {
+  context: CheckoutContext;
+  description: string;
+  children: ReactNode;
+  forOrder?: boolean;
+}) {
   const { id, product, selection } = context;
   const { variant, offer, extras, labels, quote: { totalCents, extras: selectedExtras } } = selection;
 
@@ -26,7 +31,7 @@ export function CheckoutQuote({ context, description, children }: { context: Che
           {selectedExtras.map(({ extra, count }) => <div key={extra.id}><dt>{extra.label}</dt>
             <dd>{extra.kind === "quantity" ? count : "Selected"}</dd></div>)}
         </dl>
-        {id === "datacenter" && <DatacenterAllocation count={Number(offer.choices.ips)} />}
+        {id === "datacenter" && <DatacenterAllocation count={Number(offer.choices.ips)} forOrder={forOrder} />}
       </section>
       <section className="surface pricing-summary checkout-total" aria-labelledby="checkout-total">
         <div className="pricing-summary-top"><span>Order summary</span><span className="price-chip">Preview</span></div>

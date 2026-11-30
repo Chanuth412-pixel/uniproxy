@@ -4,7 +4,7 @@ import { notFound, redirect } from "next/navigation";
 import { cache } from "react";
 import { getCurrentUser } from "./session.server";
 
-const readRequestUser = cache(getCurrentUser);
+export const readRequestUser = cache(getCurrentUser);
 
 export async function requireUser(destination: "/dashboard" | "/admin") {
   const user = await readRequestUser();

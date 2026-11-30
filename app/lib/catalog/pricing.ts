@@ -1,14 +1,9 @@
 import type { Choice, ChoiceGroup, Extra, Offer, PriceUnit, Variant } from "./types";
 
 export const minimumSellingCents = 1_000;
-export const defaultMarkupPercent = 12;
 
 export function priceWithMarkup(supplierCents: number, markupPercent: number): number {
   return Math.round(supplierCents * (100 + markupPercent) / 100);
-}
-
-export function sellingPrice(supplierCents: number): number {
-  return priceWithMarkup(supplierCents, defaultMarkupPercent);
 }
 
 export function meetsMinimum(totalCents: number): boolean {

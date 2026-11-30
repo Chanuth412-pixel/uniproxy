@@ -7,7 +7,9 @@ async function main() {
   const email = normalizeEmail(process.env.ADMIN_EMAIL);
   const password = process.env.ADMIN_PASSWORD;
   if (!email || !isPasswordInput(password) || password.length < 16) {
-    throw new Error("Provide ADMIN_EMAIL and ADMIN_PASSWORD. The administrator password must be 16–128 characters.");
+    console.error("Provide ADMIN_EMAIL and ADMIN_PASSWORD. The administrator password must be 16–128 characters.");
+    process.exitCode = 1;
+    return;
   }
 
   const database = createDatabaseClient();
@@ -18,16 +20,15 @@ async function main() {
     });
     console.log("Administrator account created.");
   } catch (error) {
-    if (isUniqueConstraintError(error)) throw new Error("An account already uses that email. No account was changed.");
-    throw error;
+    if (!isUniqueConstraintError(error)) throw error;
+    console.error("An account already uses that email. The existing account was left intact.");
+    process.exitCode = 1;
   } finally {
     await database.$disconnect();
   }
 }
 
-main().catch((error: unknown) => {
-  console.error(error instanceof Error && error.constructor === Error
-    ? error.message
-    : "Could not create the administrator. Check the database connection and migrations.");
+main().catch(() => {
+  console.error("Could not create the administrator. Check the database connection and migrations.");
   process.exitCode = 1;
 });

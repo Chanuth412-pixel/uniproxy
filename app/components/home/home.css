@@ -520,6 +520,7 @@
   .mega-menu-item .icon-tile svg { width: 19px; height: 19px; }
   .mega-menu-item strong { margin-bottom: 2px; }
   .mobile-account { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+  .mobile-account > .button:only-child { grid-column: 1 / -1; }
   .hero { min-height: 590px; }
   .hero-visual { min-height: 380px; }
   .hero h1 { font-size: clamp(2.35rem, 5.05vw, 3rem); }
