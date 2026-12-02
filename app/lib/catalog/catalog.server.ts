@@ -35,7 +35,12 @@ type CatalogRecord<Source extends CatalogPricingSource> = CatalogOffer<Source> &
 };
 
 export type DatacenterCatalogPlan<Source extends CatalogPricingSource> =
-  CatalogPrice<Source> & { days: number; bandwidth: number; ips: number };
+  CatalogPrice<Source> & {
+    days: number;
+    bandwidth: number;
+    ips: number;
+    addOnPriceBasesCents?: readonly [number, number, number];
+  };
 export type Ipv6SpeedCatalogPlan<Source extends CatalogPricingSource> =
   CatalogPrice<Source> & { speed: number; days: number };
 export type TrafficCatalogPlan<Source extends CatalogPricingSource> =
@@ -126,14 +131,16 @@ const datacenterBandwidthLabels: Readonly<Partial<Record<number, Pick<Choice, "l
   0: { label: "Unlimited", note: "From 1,000 IPs" },
 };
 
-export function buildDatacenterVariant<Source extends CatalogPricingSource>(plans: readonly DatacenterCatalogPlan<Source>[]): CatalogVariant<Source> {
+export function buildDatacenterVariant<Source extends CatalogPricingSource>(
+  plans: readonly DatacenterCatalogPlan<Source>[], description = "Dedicated IPs with a shared bandwidth allowance.",
+): CatalogVariant<Source> {
   const bandwidth = [...new Set(plans.map((plan) => plan.bandwidth))]
     .sort((a, b) => Number(a === 0) - Number(b === 0) || a - b);
   return {
     id: "datacenter",
     label: "Datacenter",
     heading: "Build your datacenter plan",
-    description: "15,000 IPs across five country pools on a 10 Gbps network.",
+    description,
     groups: [
       durationGroup(sortedChoices(plans.map(({ days }) => days)), "segment"),
       {
@@ -144,14 +151,15 @@ export function buildDatacenterVariant<Source extends CatalogPricingSource>(plan
       },
       ipGroup(sortedChoices(plans.map(({ ips }) => ips)), "quantity"),
     ],
-    offers: plans.map(({ days, bandwidth: gb, ips, ...price }) => {
+    offers: plans.map(({ days, bandwidth: gb, ips, addOnPriceBasesCents, ...price }) => {
       const entry = makeCatalogOffer(
         { duration: String(days), bandwidth: String(gb), ips: String(ips) },
         price, { basis: { amount: days, unit: "day" } },
       );
       entry.offer.percentageTotals = [
         entry.offer.totalCents,
-        ...[1, 2, 3].map((count) => sellingPrice(price.catalogBasePriceCents * (100 + count * source.datacenter.addOnPercent) / 100)),
+        ...(addOnPriceBasesCents ?? [1, 2, 3].map((count) =>
+          price.catalogBasePriceCents * (100 + count * source.datacenter.addOnPercent) / 100)).map(sellingPrice),
       ];
       return entry;
     }),
@@ -163,10 +171,11 @@ export function buildDatacenterVariant<Source extends CatalogPricingSource>(plan
 }
 
 function datacenterVariant(): CatalogVariant {
-  return buildDatacenterVariant(([1, 7, 30] as const).flatMap((days) => source.datacenter.periods[days].flatMap(([ips, prices]) =>
+  const plans = ([1, 7, 30] as const).flatMap((days) => source.datacenter.periods[days].flatMap(([ips, prices]) =>
     prices.flatMap((cents, index) => cents === null ? [] : [{
       days, ips, bandwidth: source.datacenter.bandwidth[index], ...temporaryPrice(cents),
-    }]))));
+    }])));
+  return buildDatacenterVariant(plans, "15,000 IPs across country pools on a 10 Gbps network.");
 }
 
 function ispVariant(tier: "standard" | "clean"): CatalogVariant {
@@ -341,11 +350,15 @@ const homepageOfferIds: Partial<Record<ProductId, readonly string[]>> = {
   dedicated: ["5", "10", "20", "50"],
 };
 
-export function getHomepageProducts() {
-  return getPricingProducts().map((product) => {
-    const { id, variants: [variant] } = product;
-    const ids = homepageOfferIds[id];
-    const selectedOffers = variant.offers.filter(({ id }) => !ids || ids.includes(id));
+export function getHomepageProducts(catalogProducts: readonly PublicProduct[] = getPricingProducts()) {
+  return catalogProducts.flatMap((product) => {
+    const { id } = product;
+    const preferredIds = homepageOfferIds[id];
+    const variant = product.variants.find(({ offers }) => offers.some(({ id }) => preferredIds?.includes(id)))
+      ?? product.variants.find(({ offers }) => offers.length > 0);
+    if (!variant) return [];
+    const preferredOffers = variant.offers.filter(({ id }) => !preferredIds || preferredIds.includes(id));
+    const selectedOffers = preferredOffers.length ? preferredOffers : variant.offers.slice(0, 3);
     const duration = variant.groups.find((group) => group.id === "duration");
     const packages = selectedOffers.map((offer) => ({
       id: offer.id,

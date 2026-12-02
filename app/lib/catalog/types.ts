@@ -1,5 +1,6 @@
 import type { ProductId } from "./products";
 
+export type CatalogSource = "temporary" | "catproxies";
 export type PriceUnit = "GB" | "day" | "IP";
 
 export type Choice = {
@@ -63,5 +64,6 @@ export type PublicProduct = {
 export type Location = {
   id: string;
   label: string;
+  available?: number;
   cities?: readonly { id: string; label: string; carriers?: readonly string[] }[];
 };

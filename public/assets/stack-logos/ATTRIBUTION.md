@@ -8,7 +8,7 @@
 - The AdsPower logo comes from the [publisher’s logo usage guidelines](https://www.adspower.com/Logo-Usage-Guidelines) and links to [AdsPower](https://www.adspower.com/).
 - The Python Software Foundation provides the [Python logo device](https://www.python.org/community/logos/) for compatibility references under its [trademark usage policy](https://www.python.org/psf/trademarks/).
 
-Names and trademarks belong to their respective owners. Technology tiles use plain text where logo reuse terms could not be verified.
+Names and trademarks belong to their respective owners. The brand marks below are used only to identify compatible technologies.
 
 ## Additional artwork
 
@@ -16,3 +16,29 @@ Names and trademarks belong to their respective owners. Technology tiles use pla
 - [ParseHub](https://github.com/gilbarbara/logos/blob/main/logos/parsehub.svg) uses artwork distributed by SVG Logos under [CC0 1.0](https://github.com/gilbarbara/logos/blob/main/LICENSE.txt).
 
 The marks identify the listed technologies and belong to their respective owners.
+
+## Additional official brand assets
+
+These locally stored logo and favicon assets were sourced from the brands' official websites:
+
+- [BitBrowser](https://www.bitbrowser.net/)
+- [Lalicat](https://www.lalicat.com/)
+- [Dolphin Anty](https://dolphin-anty.com/)
+- [MuLogin](https://www.mulogin.com/)
+- [Incogniton](https://incogniton.com/)
+- [Kameleo](https://kameleo.io/)
+- [NSTBrowser](https://www.nstbrowser.io/)
+- [Undetectable](https://undetectable.io/)
+- [Multilogin](https://multilogin.com/)
+- [Octo Browser](https://octobrowser.net/)
+- [GoLogin](https://gologin.com/)
+- [DoubleVerify](https://doubleverify.com/)
+- [Octoparse](https://www.octoparse.com/)
+- [VMLogin](https://vmlogin.com/)
+- [Integral Ad Science](https://integralads.com/)
+- [MoreLogin](https://www.morelogin.com/)
+- [Shopify](https://www.shopify.com/)
+- [Proxifier](https://www.proxifier.com/)
+- [Ghost Browser](https://ghostbrowser.com/)
+
+Brand names and marks remain the property of their respective owners.

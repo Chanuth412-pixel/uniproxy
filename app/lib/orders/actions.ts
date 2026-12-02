@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect, unstable_rethrow } from "next/navigation";
 import { requireUser } from "../auth/authorization.server";
 import { pricingCatalog } from "../catalog/catalog.server";
+import { readCatalogSource } from "../catalog/catalog-source.server";
 import { getDatabase } from "../db.server";
 import { readOrderRequest, validateOrderRequest } from "./order-request";
 import { findOrderSubmission, saveTestOrder } from "./order-store";
@@ -12,8 +13,11 @@ export async function createTestOrder(checkoutCustomerId: string, _state: { erro
   const user = await requireUser("/dashboard");
   if (user.role !== "CUSTOMER") return { error: "Only customer accounts can create test orders." };
   if (user.id !== checkoutCustomerId) return { error: "Your account changed. Reopen the checkout preview to place a test order." };
+  if (readCatalogSource() !== "temporary") {
+    return { error: "Live catalog previews cannot create test orders. Test orders are only available from the temporary catalog." };
+  }
 
-  const request = readOrderRequest(form);
+  const request = readOrderRequest(form, "supplier");
   if ("error" in request) return request;
 
   let id: string;
@@ -26,6 +30,11 @@ export async function createTestOrder(checkoutCustomerId: string, _state: { erro
     } else {
       const validated = validateOrderRequest(request, pricingCatalog);
       if (!validated.order) return { error: validated.error };
+      if (request.product === "datacenter") {
+        const { validateDatacenterCheckoutAvailability } = await import("./datacenter-checkout.server");
+        const availability = await validateDatacenterCheckoutAvailability(form, pricingCatalog);
+        if (!availability.ok) return { error: availability.error };
+      }
       const result = await saveTestOrder(db, user.id, request, validated.order);
       if ("error" in result) return result;
       id = result.id;

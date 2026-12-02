@@ -1,38 +1,34 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import test from "node:test";
+import { datacenterCountriesResponse } from "./fixtures/catproxies-datacenter-countries.mjs";
 
 const loadModule = createRequire(import.meta.url);
 const {
-  CatProxiesError, getCatProxiesAccount, getCatProxiesStorePage, getAllCatProxiesPackages, getCatProxiesDatacenterCountries,
+  CatProxiesError, getCatProxiesAccount, getCatProxiesPackagesPage, getAllCatProxiesPackages, getCatProxiesDatacenterCountries,
 } = loadModule("../app/lib/supplier/catproxies.server.ts");
-const apiKey = `cp_${"a".repeat(64)}`;
+const apiKey = "cp_customer-example-key";
 const account = {
-  rateLimits: {
-    requestsPerHour: 1000,
-    requestsUsed: 47,
-    requestsRemaining: 953,
-    resetAt: "2025-11-29T21:00:00.000Z",
-  },
+  country: "Germany", balance: 42.5, currency: "USD", pricing: "retail",
+  totalOrders: 12, activeOrders: 3, rateLimits: { requestsPerHour: 1000 },
 };
 const datacenter = {
-  packageId: "datacenter-package", title: "Datacenter - 30 Days", proxyType: "DatacenterP", resellerPrice: 16.75,
-  bandwidth: 250, ips: 100, speed: null, days: 30,
+  id: "datacenter-package", title: "Datacenter - 30 Days", proxyType: "DatacenterP", price: 16.75,
+  bandwidth: 250, ips: 100, speed: 0, days: 30, hidden: false,
 };
 const ipv6 = {
-  packageId: "ipv6-unlimited-package", title: "IPv6 Unlimited - 7 Days", proxyType: "Ipv6p", resellerPrice: 8.25,
-  bandwidth: "0", ips: null, speed: 60, days: 7,
-};
-const customIsp = {
-  packageId: "a1b2c3d4-0003-4a5b-8c9d-0e1f2a3b4c5d",
-  title: "Custom ISP Standard - 1 Month", proxyType: "Isp", resellerPrice: 3.2,
-  bandwidth: null, ips: null, speed: null, days: 30,
+  id: "ipv6-unlimited-package", title: "IPv6 Unlimited - 7 Days", proxyType: "Ipv6p", price: 8.25,
+  bandwidth: null, ips: null, speed: 60, days: 7, hidden: false,
 };
 
-function storeResponse(products, { page = 1, pageSize = 20, totalProducts = products.length, totalPages = 1 } = {}) {
+function accountResponse(overrides) {
+  return { type: "response", message: "success", payload: { ...account, ...overrides } };
+}
+
+function packagesResponse(packages, { page = 1, pageSize = 50, total = packages.length, pages = Math.ceil(total / pageSize) } = {}) {
   return {
-    type: "response", message: "Success", payload: { products, totalProducts },
-    pagination: { page, pageSize, totalPages, hasMore: page < totalPages },
+    type: "response", message: "success", payload: { packages },
+    pagination: { page, pageSize, Total: total, Pages: pages },
   };
 }
 
@@ -51,14 +47,12 @@ function configure(context, overrides = {}) {
 
 test("reads the documented account information with the CatProxies bearer token", async (context) => {
   configure(context);
-  const fetchMock = context.mock.method(globalThis, "fetch", async () => Response.json({
-    ...account, unexpectedField: "do not pass this through",
-  }));
+  const fetchMock = context.mock.method(globalThis, "fetch", async () => Response.json(accountResponse({ email: "private@example.test", displayName: "Private Name" })));
 
-  assert.deepEqual(await getCatProxiesAccount(), account);
+  assert.deepEqual(await getCatProxiesAccount(), { rateLimits: account.rateLimits });
   assert.equal(fetchMock.mock.callCount(), 1);
   const [url, options] = fetchMock.mock.calls[0].arguments;
-  assert.equal(url, "https://catproxies.com/api/v1/public/account");
+  assert.equal(url, "https://catproxies.com/api/v1/user/account");
   assert.equal(options.method, "GET");
   const headers = new Headers(options.headers);
   assert.equal(headers.get("Authorization"), `Bearer ${apiKey}`);
@@ -70,7 +64,7 @@ test("reads the documented account information with the CatProxies bearer token"
 
 test("rejects missing or malformed configuration before requesting the supplier", async (context) => {
   configure(context, { CATPROXIES_API_KEY: undefined });
-  const fetchMock = context.mock.method(globalThis, "fetch", async () => Response.json(account));
+  const fetchMock = context.mock.method(globalThis, "fetch", async () => Response.json(accountResponse()));
 
   await assert.rejects(getCatProxiesAccount(), { name: "CatProxiesError", code: "configuration" });
   process.env.CATPROXIES_API_KEY = "invalid-secret";
@@ -151,9 +145,13 @@ test("rejects malformed JSON and invalid account fields", async (context) => {
   for (const malformed of [
     new Response(`invalid JSON containing ${apiKey}`),
     Response.json({}),
-    Response.json({ rateLimits: { ...account.rateLimits, requestsRemaining: "953" } }),
-    Response.json({ rateLimits: { ...account.rateLimits, requestsUsed: -1 } }),
-    Response.json({ rateLimits: { ...account.rateLimits, resetAt: "bad timestamp" } }),
+    Response.json(account),
+    Response.json({ ...accountResponse(), type: "error" }),
+    Response.json(accountResponse({ rateLimits: { requestsPerHour: "1000" } })),
+    Response.json(accountResponse({ balance: -1 })),
+    Response.json(accountResponse({ activeOrders: 13 })),
+    Response.json(accountResponse({ pricing: "reseller" })),
+    Response.json(accountResponse({ currency: "EUR" })),
   ]) {
     response = malformed;
     await assert.rejects(getCatProxiesAccount(), {
@@ -162,67 +160,56 @@ test("rejects malformed JSON and invalid account fields", async (context) => {
   }
 });
 
-test("reads store packages with documented filters and preserves nullable fields and raw prices", async (context) => {
+test("reads customer packages with documented filters and keeps only needed fields", async (context) => {
   configure(context);
-  const products = new Map([
-    ["DatacenterP", datacenter],
-    ["Ipv6p", ipv6],
-    [null, { ...customIsp, customIsp: {
-      tier: "standard", tierLabel: "Standard", length: "1_month",
-      replacementPrice: 1.1, carrierFeePerIp: 0.35, maxReplacements: 5,
-    }, locations: [] }],
-  ]);
+  const products = { DatacenterP: datacenter, Ipv6p: ipv6 };
   const fetchMock = context.mock.method(globalThis, "fetch", async (input) => {
     const url = new URL(input);
-    const product = products.get(url.searchParams.get("proxyType"));
+    const product = products[url.searchParams.get("proxyType")];
     const page = Number(url.searchParams.get("page"));
     const pageSize = Number(url.searchParams.get("pageSize"));
-    return Response.json(storeResponse([product], { page, pageSize, totalProducts: page, totalPages: page }));
+    return Response.json(packagesResponse([{ ...product, description: "Private description" }], { page, pageSize, total: page, pages: page }));
   });
 
-  const queries = [
+  for (const [query, product] of [
     [{ page: 2, pageSize: 1, proxyType: "DatacenterP" }, datacenter],
-    [{ page: 1, pageSize: 10, proxyType: "Ipv6p" }, ipv6],
-    [undefined, customIsp],
-  ];
-  for (const [query, product] of queries) {
-    const result = await getCatProxiesStorePage(query);
-    const page = query?.page ?? 1;
-    assert.deepEqual(result, {
-      payload: { products: [product], totalProducts: page },
-      pagination: { page, pageSize: query?.pageSize ?? 20, totalPages: page, hasMore: false },
+    [{ proxyType: "Ipv6p" }, ipv6],
+  ]) {
+    const page = query.page ?? 1;
+    assert.deepEqual(await getCatProxiesPackagesPage(query), {
+      packages: [product],
+      pagination: { page, pageSize: query.pageSize ?? 50, total: page, pages: page },
     });
   }
 
   assert.deepEqual(fetchMock.mock.calls.map(({ arguments: [url] }) => url), [
-    "https://catproxies.com/api/v1/public/store?page=2&pageSize=1&proxyType=DatacenterP",
-    "https://catproxies.com/api/v1/public/store?page=1&pageSize=10&proxyType=Ipv6p",
-    "https://catproxies.com/api/v1/public/store?page=1&pageSize=20",
+    "https://catproxies.com/api/v1/user/packages?page=2&pageSize=1&proxyType=DatacenterP",
+    "https://catproxies.com/api/v1/user/packages?page=1&pageSize=50&proxyType=Ipv6p",
   ]);
 });
 
-test("retrieves all store pages in order and repeats the selected filter", async (context) => {
+test("retrieves all package pages in order and honors the effective page size", async (context) => {
   configure(context);
-  const traffic = { ...ipv6, packageId: "ipv6-traffic-package", bandwidth: 100, speed: null };
+  const traffic = { ...ipv6, id: "ipv6-traffic-package", bandwidth: 100, speed: 0 };
   const packages = [ipv6, traffic];
   const fetchMock = context.mock.method(globalThis, "fetch", async (input) => {
     const page = Number(new URL(input).searchParams.get("page"));
-    return Response.json(storeResponse([packages[page - 1]], { page, pageSize: 1, totalProducts: 2, totalPages: 2 }));
+    return Response.json(packagesResponse([packages[page - 1]], { page, pageSize: 1, total: 2 }));
   });
 
-  assert.deepEqual(await getAllCatProxiesPackages({ pageSize: 1, proxyType: "Ipv6p" }), packages);
+  assert.deepEqual(await getAllCatProxiesPackages({ proxyType: "Ipv6p" }), packages);
   assert.deepEqual(fetchMock.mock.calls.map(({ arguments: [url] }) => new URL(url).search), [
-    "?page=1&pageSize=1&proxyType=Ipv6p",
+    "?page=1&pageSize=50&proxyType=Ipv6p",
     "?page=2&pageSize=1&proxyType=Ipv6p",
   ]);
 });
 
-test("rejects store pagination whose totals change during retrieval", async (context) => {
+test("rejects pagination whose totals change during retrieval", async (context) => {
   configure(context);
   const fetchMock = context.mock.method(globalThis, "fetch", async (input) => {
     const page = Number(new URL(input).searchParams.get("page"));
-    const products = [{ ...ipv6, packageId: `ipv6-package-${page}` }];
-    return Response.json(storeResponse(products, { page, pageSize: 1, totalProducts: page === 1 ? 2 : 3, totalPages: 2 }));
+    const packages = [{ ...ipv6, id: `ipv6-package-${page}` }];
+    return Response.json(packagesResponse(packages, { page, pageSize: 1, total: page === 1 ? 2 : 3 }));
   });
 
   await assert.rejects(getAllCatProxiesPackages({ pageSize: 1, proxyType: "Ipv6p" }), {
@@ -231,95 +218,111 @@ test("rejects store pagination whose totals change during retrieval", async (con
   assert.equal(fetchMock.mock.callCount(), 2);
 });
 
-test("preserves documented package visibility for catalog mapping", async (context) => {
+test("preserves visibility for catalog mapping", async (context) => {
   configure(context);
-  const products = [{ ...datacenter, hidden: false }, { ...ipv6, hidden: true }];
-  context.mock.method(globalThis, "fetch", async () => Response.json(storeResponse(products)));
-
-  assert.deepEqual((await getCatProxiesStorePage()).payload.products, products);
+  const packages = [datacenter, { ...datacenter, id: "hidden-package", hidden: true }];
+  context.mock.method(globalThis, "fetch", async () => Response.json(packagesResponse(packages)));
+  assert.deepEqual((await getCatProxiesPackagesPage({ proxyType: "DatacenterP" })).packages, packages);
 });
 
-test("accepts an empty store and refuses to fetch an unbounded number of pages", async (context) => {
+test("accepts an empty catalog and refuses unbounded pagination", async (context) => {
   configure(context);
-  let response = storeResponse([], { pageSize: 100, totalPages: 0 });
+  const query = { proxyType: "DatacenterP", pageSize: 1 };
+  let response = packagesResponse([], { pageSize: 1 });
   const fetchMock = context.mock.method(globalThis, "fetch", async () => Response.json(response));
-  assert.deepEqual(await getAllCatProxiesPackages(), []);
+  assert.deepEqual(await getAllCatProxiesPackages(query), []);
   assert.equal(fetchMock.mock.callCount(), 1);
 
-  response = storeResponse([datacenter], { pageSize: 100, totalProducts: 10_001, totalPages: 101 });
-  await assert.rejects(getAllCatProxiesPackages(), { name: "CatProxiesError", code: "pagination_limit" });
+  response = packagesResponse([datacenter], { pageSize: 1, total: 101 });
+  await assert.rejects(getAllCatProxiesPackages(query), { name: "CatProxiesError", code: "pagination_limit" });
   assert.equal(fetchMock.mock.callCount(), 2);
 });
 
-test("rejects invalid store parameters and malformed store envelopes, products and pagination", async (context) => {
+test("rejects unsupported filters and malformed package responses", async (context) => {
   configure(context);
+  const query = { proxyType: "DatacenterP" };
   let response;
   const fetchMock = context.mock.method(globalThis, "fetch", async () => Response.json(response));
 
-  for (const query of [{ page: 0 }, { page: 1.5 }, { pageSize: 0 }, { pageSize: 101 }, { proxyType: "" }]) {
-    await assert.rejects(getCatProxiesStorePage(query), { name: "CatProxiesError", code: "invalid_request" });
+  for (const overrides of [{ page: 0 }, { page: 1.5 }, { pageSize: 0 }, { pageSize: 101 }, { proxyType: "Isp" }, { proxyType: undefined }]) {
+    await assert.rejects(getCatProxiesPackagesPage({ ...query, ...overrides }), { name: "CatProxiesError", code: "invalid_request" });
   }
   assert.equal(fetchMock.mock.callCount(), 0);
 
-  const valid = storeResponse([datacenter]);
+  const valid = packagesResponse([datacenter]);
   for (const malformed of [
     { ...valid, type: "error" },
     { ...valid, message: null },
-    { ...valid, payload: { ...valid.payload, products: {} } },
-    { ...valid, payload: { ...valid.payload, totalProducts: -1 } },
+    { ...valid, payload: { packages: {} } },
+    { ...valid, pagination: { ...valid.pagination, Total: -1 } },
     { ...valid, pagination: { ...valid.pagination, page: 2 } },
-    { ...valid, pagination: { ...valid.pagination, pageSize: 101 } },
-    { ...valid, pagination: { ...valid.pagination, totalPages: 2 } },
-    { ...valid, pagination: { ...valid.pagination, hasMore: "false" } },
-    storeResponse([], { totalProducts: 1, totalPages: 0 }),
-    storeResponse([{ ...datacenter, packageId: " " }]),
-    storeResponse([{ ...datacenter, resellerPrice: "16.75" }]),
-    storeResponse([{ ...datacenter, bandwidth: "unlimited" }]),
-    storeResponse([{ ...datacenter, ips: 0.5 }]),
-    storeResponse([{ ...datacenter, speed: -1 }]),
-    storeResponse([{ ...datacenter, hidden: "false" }]),
+    { ...valid, pagination: { ...valid.pagination, pageSize: 51 } },
+    { ...valid, pagination: { ...valid.pagination, Pages: 2 } },
+    packagesResponse([], { total: 1 }),
+    packagesResponse([{ ...datacenter, id: " " }]),
+    packagesResponse([{ ...datacenter, price: "16.75" }]),
+    packagesResponse([{ ...datacenter, bandwidth: "unlimited" }]),
+    packagesResponse([{ ...datacenter, ips: 0.5 }]),
+    packagesResponse([{ ...datacenter, speed: -1 }]),
+    packagesResponse([{ ...datacenter, hidden: "false" }]),
+    packagesResponse([{ ...datacenter, hidden: undefined }]),
   ]) {
     response = malformed;
-    await assert.rejects(getCatProxiesStorePage(), { name: "CatProxiesError", code: "invalid_response" });
+    await assert.rejects(getCatProxiesPackagesPage(query), { name: "CatProxiesError", code: "invalid_response" });
   }
 
   response = valid;
-  await assert.rejects(getCatProxiesStorePage({ proxyType: "Ipv6p" }), { name: "CatProxiesError", code: "invalid_response" });
+  await assert.rejects(getCatProxiesPackagesPage({ proxyType: "Ipv6p" }), { name: "CatProxiesError", code: "invalid_response" });
 });
 
-test("reads Datacenter country availability and preserves zero stock", async (context) => {
+test("accepts the confirmed country stock response with empty pagination and new countries", async (context) => {
   configure(context);
-  const payload = {
-    countries: [{ code: "US", name: "United States", available: 4832 }, { code: "CA", name: "Canada", available: 0 }],
-    allowedCountryCodes: ["US", "CA", "DE", "GB", "NL"],
-  };
+  let payload = datacenterCountriesResponse.payload;
+  const fetchMock = context.mock.method(globalThis, "fetch", async () =>
+    Response.json({ ...datacenterCountriesResponse, payload }));
+
+  assert.deepEqual(await getCatProxiesDatacenterCountries(), {
+    countries: payload, allowedCountryCodes: ["US", "CA", "DE", "GB", "NL", "BR"],
+  });
+  assert.equal(fetchMock.mock.calls[0].arguments[0], "https://catproxies.com/api/v1/user/packages/datacenterp-countries");
+
+  payload = [...payload, { name: "Japan", code: "JP", available: 512 }];
+  assert.deepEqual(await getCatProxiesDatacenterCountries(), {
+    countries: payload, allowedCountryCodes: ["US", "CA", "DE", "GB", "NL", "BR", "JP"],
+  });
+});
+
+test("reads an unpaginated country stock array and preserves zero stock", async (context) => {
+  configure(context);
+  const payload = [{ code: "US", name: "United States", available: 4832 }, { code: "CA", name: "Canada", available: 0 }];
   const fetchMock = context.mock.method(globalThis, "fetch", async () => Response.json({
-    type: "response", message: "Success", payload,
+    type: "response", message: "success", payload,
   }));
 
-  assert.deepEqual(await getCatProxiesDatacenterCountries(), payload);
-  assert.equal(fetchMock.mock.calls[0].arguments[0], "https://catproxies.com/api/v1/public/datacenterp-countries");
+  assert.deepEqual(await getCatProxiesDatacenterCountries(), {
+    countries: payload, allowedCountryCodes: ["US", "CA"],
+  });
+  assert.equal(fetchMock.mock.calls[0].arguments[0], "https://catproxies.com/api/v1/user/packages/datacenterp-countries");
 });
 
-test("rejects malformed Datacenter countries and allowed country codes", async (context) => {
+test("rejects malformed stock entries and duplicate country codes", async (context) => {
   configure(context);
   let payload;
-  context.mock.method(globalThis, "fetch", async () => Response.json({ type: "response", message: "Success", payload }));
+  context.mock.method(globalThis, "fetch", async () => Response.json({ type: "response", message: "success", payload }));
   const country = { code: "US", name: "United States", available: 1 };
-  const valid = { countries: [country], allowedCountryCodes: ["US"] };
-
   for (const malformed of [
-    { ...valid, countries: {} },
-    { ...valid, countries: [country, country] },
-    { ...valid, countries: [{ ...country, code: "us" }] },
-    { ...valid, countries: [{ ...country, name: " " }] },
-    { ...valid, countries: [{ ...country, available: -1 }] },
-    { ...valid, countries: [{ ...country, available: 1.5 }] },
-    { ...valid, countries: [{ ...country, available: "1" }] },
-    { ...valid, allowedCountryCodes: "US" },
-    { ...valid, allowedCountryCodes: ["US", "ZZ"] },
-    { ...valid, allowedCountryCodes: ["US", "US"] },
-    { ...valid, allowedCountryCodes: ["CA"] },
+    { countries: [country], allowedCountryCodes: ["US"] },
+    [country, { ...country, name: "Duplicate", available: 10 }],
+    [{ ...country, code: "us" }],
+    [{ ...country, code: "USA" }],
+    [{ ...country, code: "U1" }],
+    [{ ...country, code: "US " }],
+    [{ ...country, name: 1 }],
+    [{ ...country, name: " " }],
+    [{ ...country, available: -1 }],
+    [{ ...country, available: 1.5 }],
+    [{ ...country, available: "1" }],
+    [{ ...country, available: Number.MAX_SAFE_INTEGER + 1 }],
   ]) {
     payload = malformed;
     await assert.rejects(getCatProxiesDatacenterCountries(), { name: "CatProxiesError", code: "invalid_response" });

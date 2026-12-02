@@ -1,18 +1,19 @@
 import Image from "next/image";
 import caseArt from "../../../public/uni-use-cases.webp";
+import type { ReactNode } from "react";
 import { FaqSection } from "../faq-section";
 import { StackCompatibility } from "./stack-compatibility";
 import { ButtonLink, IconTile, SectionHeading } from "../ui";
-import { getAvailableProduct } from "../../lib/catalog/catalog.server";
 import { formatRate } from "../../lib/catalog/pricing";
 import { productHref, products } from "../../lib/catalog/products";
+import type { Variant } from "../../lib/catalog/types";
 import { contactHref, trialHref, useCases } from "./content";
 
 const features = [
   { icon: "network", title: "Datacenter and IPv6 pools", description: "Choose server-hosted addresses or native IPv6 access for supported destinations." },
   { icon: "pin", title: "Country targeting", description: "Choose from supported countries. Datacenter checkout lets you preview the IP allocation for each country." },
   { icon: "activity", title: "Static and rotating sessions", description: "Rotate through the IP pool or keep the same address for a multi-step workflow." },
-  { icon: "bolt", title: "Flexible bandwidth", description: "Choose a bandwidth allowance for Datacenter or select an IPv6 traffic package or fixed-speed term." },
+  { icon: "bolt", title: "Flexible bandwidth", description: "Choose from the Datacenter and IPv6 packages currently listed in pricing." },
   { icon: "code", title: "HTTP and SOCKS5", description: "Use standard proxy connections with command-line clients, browser testing tools and application code." },
   { icon: "shield", title: "Credential-based access", description: "Authenticate with a username and password. Supported plans can also use IP allowlisting." },
 ] as const;
@@ -32,6 +33,31 @@ const questions = [
   ["How do I request a trial or confirm a price?", "Use the contact link for trial availability. The pricing page can show an estimate for a specific package."],
 ] as const;
 
+export function UnlimitedIpv6Section({ variant }: { variant?: Variant }) {
+  const offers = variant?.offers.filter(({ choices }) => choices.speed === "30") ?? [];
+  if (!offers.length) return null;
+  return (
+    <section id="unlimited" className="section section--compact unlimited-section">
+      <div className="shell">
+        <div className="unlimited-card surface">
+          <div>
+            <span className="eyebrow">Unlimited plan</span>
+            <h2>Unlimited IPv6 proxies</h2>
+            <p>Run continuous workloads on IPv6-compatible destinations without tracking usage by the gigabyte. Choose a fixed speed and a daily, weekly or monthly term.</p>
+            <ButtonLink href={`${productHref("ipv6")}#pricing`} arrow>Explore unlimited access</ButtonLink>
+          </div>
+          <div className="unlimited-rates">
+            <p>Estimated rates at 30 Mbps</p>
+            <dl>{offers.map(({ id, totalCents, basis }) => basis && (
+              <div key={id}><dt>{basis.amount} {basis.amount === 1 ? "day" : "days"}</dt><dd>{formatRate(totalCents, basis.amount, "day")}/day</dd></div>
+            ))}</dl>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 export function ProxyOverview() {
   return (
     <section className="section section--compact proxy-overview">
@@ -39,16 +65,14 @@ export function ProxyOverview() {
         <SectionHeading label="Proxy types" title="What are Datacenter and IPv6 proxies?" />
         <div className="overview-grid">
           <article className="surface"><IconTile icon="server" /><h3>Datacenter proxies</h3><p>Server-hosted IPs for high-throughput workloads. Choose the pool size, bandwidth allowance and term for your project.</p></article>
-          <article className="surface"><IconTile icon="network" /><h3>IPv6 proxies</h3><p>Native IPv6 addresses for compatible destinations. Choose metered traffic or an unlimited plan at a fixed speed.</p></article>
+          <article className="surface"><IconTile icon="network" /><h3>IPv6 proxies</h3><p>Native IPv6 addresses for compatible destinations. Configure from the packages currently listed in pricing.</p></article>
         </div>
       </div>
     </section>
   );
 }
 
-export function NetworkSections() {
-  const ipv6Speed = getAvailableProduct("ipv6")?.variants.find(({ id }) => id === "speed");
-  const unlimitedOffers = ipv6Speed?.offers.filter(({ choices }) => choices.speed === "30") ?? [];
+export function NetworkSections({ unlimitedSection }: { unlimitedSection?: ReactNode }) {
   return (
     <>
       <section id="features" className="section features">
@@ -82,24 +106,7 @@ export function NetworkSections() {
           </ol>
         </div>
       </section>
-      {unlimitedOffers.length > 0 && <section id="unlimited" className="section section--compact unlimited-section">
-        <div className="shell">
-          <div className="unlimited-card surface">
-            <div>
-              <span className="eyebrow">Unlimited plan</span>
-              <h2>Unlimited IPv6 proxies</h2>
-              <p>Run continuous workloads on IPv6-compatible destinations without tracking usage by the gigabyte. Choose a fixed speed and a daily, weekly or monthly term.</p>
-              <ButtonLink href={`${productHref("ipv6")}#pricing`} arrow>Explore unlimited access</ButtonLink>
-            </div>
-            <div className="unlimited-rates">
-              <p>Estimated rates at 30 Mbps</p>
-              <dl>{unlimitedOffers.map(({ id, totalCents, basis }) => basis && (
-                <div key={id}><dt>{basis.amount} {basis.amount === 1 ? "day" : "days"}</dt><dd>{formatRate(totalCents, basis.amount, "day")}/day</dd></div>
-              ))}</dl>
-            </div>
-          </div>
-        </div>
-      </section>}
+      {unlimitedSection}
       <section id="comparison" className="section section--compact comparison-section">
         <div className="shell">
           <SectionHeading label="Proxy comparison" title="Datacenter vs. IPv6 proxies" />

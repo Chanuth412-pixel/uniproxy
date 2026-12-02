@@ -5,6 +5,7 @@ import { ButtonLink, CheckList, Icon, IconTile, SectionHeading } from "../ui";
 import type { HomepageProduct } from "../../lib/catalog/catalog.server";
 import { checkoutHref } from "../../lib/catalog/checkout-link";
 import { formatRate, formatTotal } from "../../lib/catalog/pricing";
+import type { CatalogSource } from "../../lib/catalog/types";
 
 function subscribeToHash(callback: () => void) {
   window.addEventListener("hashchange", callback);
@@ -20,14 +21,15 @@ function selectProduct(id: string) {
   window.dispatchEvent(new HashChangeEvent("hashchange"));
 }
 
-function PricingPanel({ product }: { product: HomepageProduct }) {
+function PricingPanel({ product, catalogSource }: { product: HomepageProduct; catalogSource: CatalogSource }) {
   const [option, setOption] = useState(product.defaultPackage);
   const selected = product.packages[option];
   if (!selected) return <p className="surface config-unavailable" role="status">No preview packages are available.</p>;
 
   const showRateChart = product.unit === "GB";
   const highestRate = Math.max(...product.packages.map(({ totalCents, rateBasis }) => totalCents / (rateBasis ?? 1)));
-  const href = checkoutHref(product.id, product.variant, selected.id, {}, product.id === "dedicated" ? { country: "us", city: "", carrier: "" } : undefined);
+  const href = checkoutHref(product.id, product.variant, selected.id, {},
+    product.id === "dedicated" ? { country: "us", city: "", carrier: "" } : undefined, selected.totalCents);
 
   return (
     <div className="pricing-layout" role="tabpanel" id="pricing-panel" aria-labelledby={`pricing-tab-${product.id}`} data-tone={product.tone}>
@@ -60,7 +62,10 @@ function PricingPanel({ product }: { product: HomepageProduct }) {
             </div>
           </div>
         )}
-        <div className="pricing-note"><Icon name="checkCircle" /><span>Sample prices in USD. Open the full pricing page for more plan options.</span></div>
+        <div className="pricing-note"><Icon name="checkCircle" /><span>
+          {catalogSource === "catproxies" ? "Provisional live supplier catalog price in USD." : "Temporary sample price in USD."}
+          {" "}Open the full pricing page for more plan options.
+        </span></div>
       </div>
       <div className="pricing-summary surface">
         <div className="pricing-summary-top"><span>{product.label}</span><span className="price-chip">Your selection</span></div>
@@ -77,7 +82,10 @@ function PricingPanel({ product }: { product: HomepageProduct }) {
   );
 }
 
-export function PricingPreview({ products }: { products: readonly HomepageProduct[] }) {
+export function PricingPreview({ products, catalogSource = "temporary" }: {
+  products: readonly HomepageProduct[];
+  catalogSource?: CatalogSource;
+}) {
   const hash = useSyncExternalStore(subscribeToHash, readHash, () => "");
   const activeProduct = products.find((product) => hash === `#pricing-${product.id}`) ?? products[0];
 
@@ -123,7 +131,7 @@ export function PricingPreview({ products }: { products: readonly HomepageProduc
             </button>
           ))}
         </div>
-        <PricingPanel key={activeProduct.id} product={activeProduct} />
+        <PricingPanel key={activeProduct.id} product={activeProduct} catalogSource={catalogSource} />
       </div>
     </section>
   );

@@ -6,6 +6,7 @@ import { getOfferTitle, optionLabel } from "../catalog/pricing";
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const orderOptions = ["product", "plan", "offer"] as const;
+const selectionOptions = [...orderOptions, "quoted"] as const;
 const allocationPrefix = "allocation.";
 
 export function isOrderUuid(value: unknown): value is string {
@@ -22,7 +23,7 @@ type OrderRequest = {
 
 type OrderError = { error: string };
 
-export function readOrderRequest(form: FormData): OrderRequest | OrderError {
+export function readOrderRequest(form: FormData, countrySource: "temporary" | "supplier" = "temporary"): OrderRequest | OrderError {
   if (!(form instanceof FormData)) return { error: "Reopen the checkout preview before submitting an order." };
   const [selectionValue] = form.getAll("selection");
   const [idempotencyKey] = form.getAll("idempotencyKey");
@@ -37,7 +38,9 @@ export function readOrderRequest(form: FormData): OrderRequest | OrderError {
   const product = selection.get("product");
   if ((product !== "datacenter" && product !== "ipv6")
     || orderOptions.some((key) => selection.getAll(key).length !== 1)
-    || [...selection.keys()].some((key) => key !== "extra" && !orderOptions.some((option) => option === key))) {
+    || selection.getAll("quoted").length > 1
+    || (selection.has("quoted") && (!/^\d+$/.test(selection.get("quoted") ?? "") || !Number.isSafeInteger(Number(selection.get("quoted")))))
+    || [...selection.keys()].some((key) => key !== "extra" && !selectionOptions.some((option) => option === key))) {
     return { error: "Choose a valid Datacenter or IPv6 package." };
   }
 
@@ -46,7 +49,8 @@ export function readOrderRequest(form: FormData): OrderRequest | OrderError {
   for (const [key, value] of form) {
     if (!key.startsWith(allocationPrefix)) continue;
     const country = key.slice(allocationPrefix.length);
-    if (product !== "datacenter" || seen.has(country) || !datacenterLocations.some(({ id }) => id === country)
+    if (product !== "datacenter" || seen.has(country) || !/^[a-z]{2}$/.test(country)
+      || (countrySource === "temporary" && !datacenterLocations.some(({ id }) => id === country))
       || typeof value !== "string" || (value !== "" && !/^\d{1,6}$/.test(value))) {
       return { error: "Enter a whole, non-negative IP quantity for each listed Datacenter country." };
     }
@@ -115,6 +119,10 @@ export function validateOrderRequest(request: OrderRequest, catalog: Catalog) {
     status: "TEST",
     pricingSource: pricing.pricingSource,
   } as const;
+
+  if (request.selection.has("quoted") && request.selection.get("quoted") !== String(order.sellingPriceCents)) {
+    return { error: "The quoted price has changed. Reopen checkout and confirm the current total." };
+  }
 
   return { order };
 }

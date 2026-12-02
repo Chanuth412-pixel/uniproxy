@@ -226,6 +226,14 @@ test("stores a server-calculated test quote and add-on allocation snapshot", () 
   assert.deepEqual(result.addOns.map(({ id }) => id), ["concurrency", "priority"]);
 });
 
+test("rejects a test order when its quoted total no longer matches the selected catalog", () => {
+  const current = order(form(`${dc}&quoted=4144`, { us: "1000" }), datacenter(), 3700);
+  const stale = order(form(`${dc}&quoted=4143`, { us: "1000" }), datacenter(), 3700);
+
+  assert.equal(current.order.sellingPriceCents, 4144);
+  assert.match(stale.error, /quoted price has changed/i);
+});
+
 test("rejects unknown, duplicate, fractional, negative and incorrect allocations", () => {
   for (const allocation of [{}, { us: "999" }, { us: "1001" }, { fr: "1000" }, { us: "1000.5" }, { us: "-1000" }]) {
     assert.match(order(form(dc, allocation), datacenter(), 3700).error, /IP quantity|Allocate exactly/);

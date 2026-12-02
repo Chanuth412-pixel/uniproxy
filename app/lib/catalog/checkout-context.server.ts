@@ -1,11 +1,18 @@
 import "server-only";
 
-import { getAvailableProduct } from "./catalog.server";
+import { pricingCatalog } from "./catalog.server";
 import { resolveCheckoutSelection, selectionQuery } from "./checkout-link";
 import { products } from "./products";
+import type { PublicProduct } from "./types";
 
-export function getCheckoutContext(query: URLSearchParams) {
-  const catalogProduct = getAvailableProduct(query.get("product"));
+type CheckoutCatalog = { getAvailableProduct(id: string | null): PublicProduct | undefined };
+
+export function getCheckoutContext(
+  query: URLSearchParams,
+  catalog: CheckoutCatalog = pricingCatalog,
+  source: "temporary" | "catproxies" = "temporary",
+) {
+  const catalogProduct = catalog.getAvailableProduct(query.get("product"));
   if (!catalogProduct) return null;
 
   const { id } = catalogProduct;
@@ -13,6 +20,17 @@ export function getCheckoutContext(query: URLSearchParams) {
   if (!selection) return null;
 
   const { variant, offer, extras, location } = selection;
-  const canonicalQuery = selectionQuery(id, variant.id, offer.id, extras, location);
-  return { id, product: products[id], selection, query: canonicalQuery };
+  const canonicalQuery = selectionQuery(id, variant.id, offer.id, extras, location, selection.quote.totalCents);
+  const quotedTotal = query.get("quoted") || null;
+  return {
+    id,
+    product: products[id],
+    selection,
+    query: canonicalQuery,
+    source,
+    quoteNeedsConfirmation: source === "catproxies"
+      ? quotedTotal !== String(selection.quote.totalCents)
+      : quotedTotal !== null && quotedTotal !== String(selection.quote.totalCents),
+    quotedTotal,
+  };
 }

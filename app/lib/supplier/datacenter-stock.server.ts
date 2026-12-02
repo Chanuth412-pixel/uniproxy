@@ -1,5 +1,6 @@
 import "server-only";
 
+import type { Location } from "../catalog/types";
 import { getCatProxiesDatacenterCountries, type CatProxiesDatacenterAvailability } from "./catproxies.server";
 
 let snapshot: { availability: CatProxiesDatacenterAvailability; refreshedAtMs: number } | null = null;
@@ -34,12 +35,13 @@ export async function getDatacenterCountryStock() {
     if (inFlightRefresh) await inFlightRefresh;
   }
 
-  return {
-    availability: snapshot && validInterval && isFresh(snapshot.refreshedAtMs, intervalMs)
-      ? structuredClone(snapshot.availability)
-      : null,
-    lastSuccessfulRefreshAtMs: snapshot?.refreshedAtMs ?? null,
-  };
+  const availability = snapshot && validInterval && isFresh(snapshot.refreshedAtMs, intervalMs)
+    ? structuredClone(snapshot.availability)
+    : null;
+  const locations: Location[] = availability?.countries.map(({ code, name }) => ({
+    id: code.toLowerCase(), label: name,
+  })) ?? [];
+  return { availability, locations, lastSuccessfulRefreshAtMs: snapshot?.refreshedAtMs ?? null };
 }
 
 export type DatacenterStockCheck = { ok: true } | {
@@ -60,13 +62,13 @@ export async function checkDatacenterCountryStock(allocation: Readonly<Record<st
     return { ok: false, code: "stock_unavailable", error: "Datacenter availability is temporarily unavailable. Try again shortly." };
   }
 
-  const allowedCountries = new Set<string>(availability.allowedCountryCodes);
   const stock = new Map<string, number>(availability.countries.map(({ code, available }) => [code, available]));
   for (const [code, quantity] of requested) {
-    if (!allowedCountries.has(code)) {
+    const available = stock.get(code);
+    if (available === undefined) {
       return { ok: false, code: "unsupported_country", error: "A selected Datacenter country is no longer available. Choose another country." };
     }
-    if (quantity > (stock.get(code) ?? 0)) {
+    if (quantity > available) {
       return { ok: false, code: "insufficient_stock", error: `Too few IPs are available in ${code}. Adjust your Datacenter allocation and try again.` };
     }
   }

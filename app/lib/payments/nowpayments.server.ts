@@ -1,0 +1,306 @@
+import "server-only";
+
+const apiBaseUrls = {
+  sandbox: "https://api-sandbox.nowpayments.io/v1",
+  production: "https://api.nowpayments.io/v1",
+} as const;
+
+const defaultTimeoutMs = 10_000;
+const paymentStatuses = [
+  "waiting", "confirming", "confirmed", "sending", "partially_paid", "finished", "failed", "refunded", "expired",
+] as const;
+
+const errorMessages = {
+  disabled: "NOWPayments operations are disabled.",
+  configuration: "NOWPayments configuration is missing or invalid.",
+  timeout: "The NOWPayments request timed out.",
+  network: "Could not communicate with NOWPayments.",
+  authentication: "NOWPayments denied API access.",
+  rate_limit: "The NOWPayments API rate limit was reached.",
+  supplier_error: "The NOWPayments API is temporarily unavailable.",
+  request_failed: "The NOWPayments API rejected the request.",
+  invalid_request: "The NOWPayments request parameters are invalid.",
+  invalid_response: "The NOWPayments API returned an invalid response.",
+} as const;
+
+export class NowPaymentsError extends Error {
+  constructor(readonly code: keyof typeof errorMessages, readonly status?: number) {
+    super(errorMessages[code]);
+    this.name = "NowPaymentsError";
+  }
+}
+
+export type NowPaymentsEnvironment = keyof typeof apiBaseUrls;
+export type PaymentIdentifier = string | number;
+export type DecimalAmount = string | number;
+export type PaymentStatus = typeof paymentStatuses[number];
+
+export type CreateNowPaymentsInvoiceInput = {
+  priceAmountCents: number;
+  priceCurrency: string;
+  payCurrency?: string;
+  orderId?: string;
+  orderDescription?: string;
+  ipnCallbackUrl?: string;
+  successUrl?: string;
+  cancelUrl?: string;
+  isFixedRate?: boolean;
+  isFeePaidByUser?: boolean;
+};
+
+export type NowPaymentsInvoice = {
+  id: string;
+  invoice_url: string;
+  price_amount: string;
+  price_currency: string;
+  pay_currency: string | null;
+};
+
+export type NowPaymentsPaymentStatus = {
+  payment_id: PaymentIdentifier;
+  payment_status: PaymentStatus;
+  invoice_id?: PaymentIdentifier | null;
+  pay_address?: string | null;
+  payin_extra_id?: string | null;
+  price_amount?: DecimalAmount;
+  price_currency?: string;
+  pay_amount?: DecimalAmount | null;
+  actually_paid?: DecimalAmount | null;
+  pay_currency?: string;
+  order_id?: string | null;
+  order_description?: string | null;
+  purchase_id?: PaymentIdentifier | null;
+  outcome_amount?: DecimalAmount | null;
+  outcome_currency?: string;
+  payment_extra_ids?: PaymentIdentifier[];
+};
+
+type RequestConfiguration = {
+  environment: NowPaymentsEnvironment;
+  apiKey: string;
+  timeoutMs: number;
+};
+
+function requestConfiguration(): RequestConfiguration {
+  const enabled = process.env.NOWPAYMENTS_ENABLED?.trim() ?? "false";
+  if (enabled === "false") throw new NowPaymentsError("disabled");
+  if (enabled !== "true") throw new NowPaymentsError("configuration");
+
+  const environment = process.env.NOWPAYMENTS_ENVIRONMENT?.trim() || "sandbox";
+  if (environment !== "sandbox" && environment !== "production") {
+    throw new NowPaymentsError("configuration");
+  }
+
+  const apiKeyName = environment === "sandbox" ? "NOWPAYMENTS_SANDBOX_API_KEY" : "NOWPAYMENTS_PRODUCTION_API_KEY";
+  const apiKey = process.env[apiKeyName]?.trim();
+  const timeoutMs = Number(process.env.NOWPAYMENTS_REQUEST_TIMEOUT_MS?.trim() || defaultTimeoutMs);
+  if (!apiKey || !Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 2_147_483_647) {
+    throw new NowPaymentsError("configuration");
+  }
+
+  return { environment, apiKey, timeoutMs };
+}
+
+function httpError(status: number): NowPaymentsError {
+  if (status === 401 || status === 403) return new NowPaymentsError("authentication", status);
+  if (status === 429) return new NowPaymentsError("rate_limit", status);
+  if (status >= 500) return new NowPaymentsError("supplier_error", status);
+  return new NowPaymentsError("request_failed", status);
+}
+
+async function requestJson(path: `/${string}`, method: "GET" | "POST", body?: string, expectedStatus = 200): Promise<unknown> {
+  const { environment, apiKey, timeoutMs } = requestConfiguration();
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    const response = await fetch(`${apiBaseUrls[environment]}${path}`, {
+      method,
+      headers: {
+        Accept: "application/json",
+        "x-api-key": apiKey,
+        ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+      },
+      ...(body === undefined ? {} : { body }),
+      cache: "no-store",
+      redirect: "error",
+      signal: controller.signal,
+    });
+
+    if (response.status !== expectedStatus) {
+      void response.body?.cancel().catch(() => {});
+      if (response.ok) throw new NowPaymentsError("invalid_response");
+      throw httpError(response.status);
+    }
+
+    return await response.json();
+  } catch (error) {
+    if (error instanceof NowPaymentsError) throw error;
+    if (controller.signal.aborted) throw new NowPaymentsError("timeout");
+    if (error instanceof SyntaxError) throw new NowPaymentsError("invalid_response");
+    throw new NowPaymentsError("network");
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isNonemptyString(value: unknown): value is string {
+  return typeof value === "string" && value.trim().length > 0;
+}
+
+function isPaymentIdentifier(value: unknown): value is PaymentIdentifier {
+  return (typeof value === "string" && value.trim().length > 0 && value.trim() === value)
+    || (typeof value === "number" && Number.isSafeInteger(value) && value >= 0);
+}
+
+function isDecimalAmount(value: unknown): value is DecimalAmount {
+  return (typeof value === "string" && /^(?:0|[1-9]\d*)(?:\.\d+)?$/.test(value))
+    || (typeof value === "number" && Number.isFinite(value) && value >= 0);
+}
+
+function isPaymentStatus(value: unknown): value is PaymentStatus {
+  return paymentStatuses.some((status) => status === value);
+}
+
+function isCurrency(value: unknown): value is string {
+  return typeof value === "string" && /^[a-zA-Z0-9]{2,20}$/.test(value);
+}
+
+function validateUrl(value: unknown, protocols: readonly string[]): value is string {
+  if (!isNonemptyString(value)) return false;
+  try {
+    return protocols.includes(new URL(value).protocol) && new URL(value).username === "" && new URL(value).password === "";
+  } catch {
+    return false;
+  }
+}
+
+function validateInvoiceInput(input: CreateNowPaymentsInvoiceInput): void {
+  if (!isRecord(input) || !Number.isSafeInteger(input.priceAmountCents) || input.priceAmountCents < 1
+    || !isCurrency(input.priceCurrency)
+    || (input.payCurrency !== undefined && !isCurrency(input.payCurrency))
+    || (input.orderId !== undefined && !isNonemptyString(input.orderId))
+    || (input.orderDescription !== undefined && !isNonemptyString(input.orderDescription))
+    || (input.ipnCallbackUrl !== undefined && !validateUrl(input.ipnCallbackUrl, ["http:", "https:"]))
+    || (input.successUrl !== undefined && !validateUrl(input.successUrl, ["http:", "https:"]))
+    || (input.cancelUrl !== undefined && !validateUrl(input.cancelUrl, ["http:", "https:"]))
+    || (input.isFixedRate !== undefined && typeof input.isFixedRate !== "boolean")
+    || (input.isFeePaidByUser !== undefined && typeof input.isFeePaidByUser !== "boolean")) {
+    throw new NowPaymentsError("invalid_request");
+  }
+}
+
+function formatCentsAsDecimal(cents: number): string {
+  const amount = String(cents).padStart(3, "0");
+  return `${amount.slice(0, -2)}.${amount.slice(-2)}`;
+}
+
+function invoiceRequestBody(input: CreateNowPaymentsInvoiceInput): string {
+  const fields = JSON.stringify({
+    price_currency: input.priceCurrency,
+    ...(input.payCurrency === undefined ? {} : { pay_currency: input.payCurrency }),
+    ...(input.orderId === undefined ? {} : { order_id: input.orderId }),
+    ...(input.orderDescription === undefined ? {} : { order_description: input.orderDescription }),
+    ...(input.ipnCallbackUrl === undefined ? {} : { ipn_callback_url: input.ipnCallbackUrl }),
+    ...(input.successUrl === undefined ? {} : { success_url: input.successUrl }),
+    ...(input.cancelUrl === undefined ? {} : { cancel_url: input.cancelUrl }),
+    ...(input.isFixedRate === undefined ? {} : { is_fixed_rate: input.isFixedRate }),
+    ...(input.isFeePaidByUser === undefined ? {} : { is_fee_paid_by_user: input.isFeePaidByUser }),
+  });
+  return `{"price_amount":${formatCentsAsDecimal(input.priceAmountCents)},${fields.slice(1)}`;
+}
+
+function readInvoice(value: unknown): NowPaymentsInvoice {
+  if (!isRecord(value) || !isNonemptyString(value.id) || !validateUrl(value.invoice_url, ["https:"])
+    || typeof value.price_amount !== "string" || !isDecimalAmount(value.price_amount)
+    || !isCurrency(value.price_currency)
+    || (value.pay_currency !== null && !isCurrency(value.pay_currency))) {
+    throw new NowPaymentsError("invalid_response");
+  }
+
+  return {
+    id: value.id,
+    invoice_url: value.invoice_url,
+    price_amount: value.price_amount,
+    price_currency: value.price_currency,
+    pay_currency: value.pay_currency,
+  };
+}
+
+function optionalField<T>(
+  value: Record<string, unknown>,
+  key: string,
+  isValid: (field: unknown) => field is T,
+): T | undefined {
+  if (!Object.prototype.hasOwnProperty.call(value, key)) return undefined;
+  const field = value[key];
+  if (!isValid(field)) throw new NowPaymentsError("invalid_response");
+  return field;
+}
+
+function isNullableString(value: unknown): value is string | null {
+  return value === null || typeof value === "string";
+}
+
+function isNullableAmount(value: unknown): value is DecimalAmount | null {
+  return value === null || isDecimalAmount(value);
+}
+
+function isNullableIdentifier(value: unknown): value is PaymentIdentifier | null {
+  return value === null || isPaymentIdentifier(value);
+}
+
+function readPaymentStatus(value: unknown): NowPaymentsPaymentStatus {
+  if (!isRecord(value) || !isPaymentIdentifier(value.payment_id) || !isPaymentStatus(value.payment_status)) {
+    throw new NowPaymentsError("invalid_response");
+  }
+
+  const payment: NowPaymentsPaymentStatus = {
+    payment_id: value.payment_id,
+    payment_status: value.payment_status,
+  };
+  const fields = {
+    invoice_id: optionalField(value, "invoice_id", isNullableIdentifier),
+    pay_address: optionalField(value, "pay_address", isNullableString),
+    payin_extra_id: optionalField(value, "payin_extra_id", isNullableString),
+    price_amount: optionalField(value, "price_amount", isDecimalAmount),
+    price_currency: optionalField(value, "price_currency", isNonemptyString),
+    pay_amount: optionalField(value, "pay_amount", isNullableAmount),
+    actually_paid: optionalField(value, "actually_paid", isNullableAmount),
+    pay_currency: optionalField(value, "pay_currency", isNonemptyString),
+    order_id: optionalField(value, "order_id", isNullableString),
+    order_description: optionalField(value, "order_description", isNullableString),
+    purchase_id: optionalField(value, "purchase_id", isNullableIdentifier),
+    outcome_amount: optionalField(value, "outcome_amount", isNullableAmount),
+    outcome_currency: optionalField(value, "outcome_currency", isNonemptyString),
+  };
+
+  for (const [key, field] of Object.entries(fields)) {
+    if (field !== undefined) Object.assign(payment, { [key]: field });
+  }
+
+  if (Object.prototype.hasOwnProperty.call(value, "payment_extra_ids")) {
+    if (!Array.isArray(value.payment_extra_ids) || !value.payment_extra_ids.every(isPaymentIdentifier)) {
+      throw new NowPaymentsError("invalid_response");
+    }
+    payment.payment_extra_ids = value.payment_extra_ids;
+  }
+
+  return payment;
+}
+
+export async function createNowPaymentsInvoice(input: CreateNowPaymentsInvoiceInput): Promise<NowPaymentsInvoice> {
+  validateInvoiceInput(input);
+  const response = await requestJson("/invoice", "POST", invoiceRequestBody(input), 201);
+  return readInvoice(response);
+}
+
+export async function getNowPaymentsPaymentStatus(paymentId: PaymentIdentifier): Promise<NowPaymentsPaymentStatus> {
+  if (!isPaymentIdentifier(paymentId)) throw new NowPaymentsError("invalid_request");
+  const response = await requestJson(`/payment/${encodeURIComponent(String(paymentId))}`, "GET");
+  return readPaymentStatus(response);
+}

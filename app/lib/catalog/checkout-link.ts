@@ -9,12 +9,13 @@ export { accountHref, toCheckoutQuery, type CheckoutParameters } from "./checkou
 export type CheckoutPreviewPath = "/checkout-preview" | "/dashboard/buy/checkout";
 
 export function selectionQuery(productId: ProductId, variantId: string, offerId: string,
-  extras: Readonly<Record<string, number>> = {}, location?: LocationSelection) {
+  extras: Readonly<Record<string, number>> = {}, location?: LocationSelection, quotedTotalCents?: number) {
   const query = new URLSearchParams({ product: productId, plan: variantId, offer: offerId });
   for (const [id, count] of Object.entries(extras)) query.append("extra", `${id}:${count}`);
   if (location?.country) query.set("country", location.country);
   if (location?.city) query.set("city", location.city);
   if (location?.carrier) query.set("carrier", location.carrier);
+  if (quotedTotalCents !== undefined) query.set("quoted", String(quotedTotalCents));
   return query;
 }
 

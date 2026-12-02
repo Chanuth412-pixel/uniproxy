@@ -8,37 +8,37 @@ type Technology = {
 
 const technologies: readonly Technology[] = [
   { name: "Semrush", logo: "semrush.svg" },
-  { name: "BitBrowser" },
+  { name: "BitBrowser", logo: "bitbrowser.png" },
   { name: "C#", logo: "csharp.svg" },
-  { name: "Lalicat" },
-  { name: "Dolphin Anty" },
+  { name: "Lalicat", logo: "lalicat.png" },
+  { name: "Dolphin Anty", logo: "dolphin-anty.svg" },
   { name: "Selenium", logo: "selenium.svg" },
   { name: "Gmail", logo: "gmail.svg" },
-  { name: "MuLogin" },
-  { name: "Incogniton" },
-  { name: "Kameleo" },
-  { name: "NSTBrowser" },
-  { name: "Undetectable" },
-  { name: "Multilogin" },
-  { name: "Octo Browser" },
-  { name: "GoLogin" },
+  { name: "MuLogin", logo: "mulogin.png" },
+  { name: "Incogniton", logo: "incogniton.jpg" },
+  { name: "Kameleo", logo: "kameleo.svg" },
+  { name: "NSTBrowser", logo: "nstbrowser.png" },
+  { name: "Undetectable", logo: "undetectable.svg" },
+  { name: "Multilogin", logo: "multilogin.svg" },
+  { name: "Octo Browser", logo: "octobrowser.svg" },
+  { name: "GoLogin", logo: "gologin.svg" },
   { name: "Puppeteer", logo: "puppeteer.svg" },
   { name: "C++", logo: "cplusplus.svg", website: "https://isocpp.org/" },
   { name: "Playwright", logo: "playwright.svg" },
-  { name: "DoubleVerify" },
+  { name: "DoubleVerify", logo: "doubleverify.svg" },
   { name: "ParseHub", logo: "parsehub.svg" },
   { name: "React", logo: "react.svg" },
-  { name: "Octoparse" },
+  { name: "Octoparse", logo: "octoparse.svg" },
   { name: "FoxyProxy", logo: "foxyproxy.svg" },
-  { name: "VMLogin" },
+  { name: "VMLogin", logo: "vmlogin.png" },
   { name: "Ruby", logo: "ruby.png", website: "https://www.ruby-lang.org/en/about/logo/" },
   { name: "JavaScript", logo: "javascript.svg" },
-  { name: "Integral Ad Science" },
+  { name: "Integral Ad Science", logo: "integral-ad-science.png" },
   { name: "AdsPower", logo: "adspower.png", website: "https://www.adspower.com/" },
-  { name: "MoreLogin" },
-  { name: "Shopify", website: "https://www.shopify.com/" },
-  { name: "Proxifier" },
-  { name: "Ghost Browser" },
+  { name: "MoreLogin", logo: "morelogin.png" },
+  { name: "Shopify", logo: "shopify.svg", website: "https://www.shopify.com/" },
+  { name: "Proxifier", logo: "proxifier.svg" },
+  { name: "Ghost Browser", logo: "ghost-browser.svg" },
   { name: "Python", logo: "python.svg" },
 ];
 
@@ -48,7 +48,7 @@ function StackTile({ technology }: { technology: Technology }) {
   const content = logo ? (
     <span className="stack-compatibility__logo">
       <Image
-        src={`/stack-logos/${logo}`}
+        src={`/assets/stack-logos/${logo}`}
         alt={name}
         fill
         sizes="(max-width: 639px) 36px, 40px"

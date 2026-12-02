@@ -1,6 +1,7 @@
 import Link from "next/link";
-import { datacenterLocations, ispLocations } from "../../lib/catalog/locations";
+import { ispLocations } from "../../lib/catalog/locations";
 import { productHref, productPageIds, products, type ProductPageId } from "../../lib/catalog/products";
+import type { Location } from "../../lib/catalog/types";
 import { ButtonLink, CheckList, Icon, IconTile, SectionHeading, type IconName } from "../ui";
 
 type ProductDetails = (typeof products)[ProductPageId];
@@ -76,9 +77,13 @@ export function ProductFeatures({ product }: { product: ProductDetails }) {
   );
 }
 
-export function ProductLocations({ id }: { id: "datacenter" | "isp" }) {
+export function ProductLocations({ id, locations, availabilityAvailable = true }: {
+  id: "datacenter" | "isp";
+  locations?: readonly Location[];
+  availabilityAvailable?: boolean;
+}) {
   const isp = id === "isp";
-  const locations = isp ? ispLocations : datacenterLocations;
+  const displayedLocations = isp ? ispLocations : locations ?? [];
   return (
     <section className="section section--compact catalog-locations">
       <div className="shell">
@@ -86,9 +91,13 @@ export function ProductLocations({ id }: { id: "datacenter" | "isp" }) {
           {isp ? "Browse the locations shown in the public catalog. Choose a preference in the plan configurator." : "Choose how to split the IP count across these countries in the checkout preview."}
         </SectionHeading>
         <ul className="catalog-location-grid">
-          {locations.map(({ id, label, cities }) => (
-            <li className="surface" key={id}><Icon name="pin" /><div><strong>{label}</strong>{cities && <p>{cities.map(({ label }) => label).join(", ")}</p>}</div></li>
-          ))}
+          {displayedLocations.length
+            ? displayedLocations.map(({ id, label, available, cities }) => (
+              <li className="surface" key={id}><Icon name="pin" /><div><strong>{label}</strong>
+                {available !== undefined && <p>{available.toLocaleString("en-US")} IPs currently available</p>}
+                {cities && <p>{cities.map(({ label }) => label).join(", ")}</p>}</div></li>
+            ))
+            : <li className="surface" role="status">{availabilityAvailable ? "No countries are currently available." : "Live country availability is temporarily unavailable."}</li>}
         </ul>
       </div>
     </section>

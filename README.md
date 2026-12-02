@@ -20,6 +20,18 @@ You can start editing the page by modifying `app/(public)/page.tsx`. The page au
 
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
 
+## CatProxies customer integration
+
+The server-side supplier integration reads DatacenterP and Ipv6p packages and Datacenter country stock from `https://catproxies.com/api/v1/user`. `UNIPROXY_CATALOG_SOURCE` selects `temporary` or `catproxies`; it defaults to `temporary`. Datacenter country availability is read from validated supplier stock in either catalog mode; without a current stock snapshot, Datacenter allocations and test orders are unavailable. In live catalog mode, only successfully mapped supplier packages and validated country stock are displayed. Supplier failures never fall back to temporary packages. Live prices are provisional catalog previews, not confirmed acquisition costs. [CatProxies customer API reference](https://catproxies.com/docs/api)
+
+`npm run supplier:verify` uses Node.js 20.12 or later to load the root `.env` file. Set `CATPROXIES_API_KEY` there. The script runs read-only requests and prints aggregate validation results.
+
+Configure `CATPROXIES_API_KEY` for Datacenter country availability in either catalog mode, and also configure `CATPROXIES_SELLING_PRICE_POLICY=listed-price-provisional` when using live catalog mode. The provisional selling-price policy uses the listed customer API package price, applies applicable Datacenter add-ons before the existing 12% markup exactly once, rounds the final selling total to cents, and excludes totals below $10 while including $10 exactly. The live configurator and checkout preview revalidate against a fresh catalog snapshot; changed quotes require customer confirmation. Datacenter country checks use validated current supplier stock and are availability checks only, not reservations.
+
+The account and package responses omit an effective new-purchase cost, VAT, and details on purchase discounts and additional balance charges. For eligible existing orders, the renewal-options endpoint reports VAT for renewals, not new purchases. Do not treat blank or unconfirmed VAT or additional supplier charges as zero, and do not use `CATPROXIES_PURCHASE_VAT_PERCENT` to calculate provisional selling prices. Keep actual supplier acquisition costs unconfirmed and real payments, supplier purchases, renewals, and fulfillment disabled until those costs and charges are confirmed. Dashboard test orders remain temporary-catalog-only, non-payable, and unfulfilled; a live catalog preview cannot create one. [Full customer API reference](https://catproxies.com/docs/api/llms-full.txt)
+
+Live verification observed 69 Datacenter packages with positive bandwidth and 18 packages titled Unlimited with numeric `bandwidth: 0`, across 1-, 7- and 30-day terms. The live mapper requires the Unlimited title and zero-bandwidth value to agree. A supplier `speed: 0` value means no speed cap is provided; it is not interpreted as zero usable speed. The seven observed IPv6 packages have positive bandwidth and no IPv6 Unlimited packages were returned. Live catalogs contain only mapped supplier packages, so temporary IPv6 Unlimited offers are not copied into the live catalog. The temporary catalog remains available by selecting `UNIPROXY_CATALOG_SOURCE=temporary`. [Full customer API reference](https://catproxies.com/docs/api/llms-full.txt)
+
 ## Learn More
 
 To learn more about Next.js, take a look at the following resources:

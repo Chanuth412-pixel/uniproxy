@@ -1,11 +1,7 @@
-import { configDotenv } from "dotenv";
+import { loadEnvFile } from "node:process";
 
 async function main() {
-  const local: Record<string, string> = { DOTENV_CONFIG_QUIET: "true", DOTENV_CONFIG_DEBUG: "false" };
-  configDotenv({ path: [".env.local", ".env"], processEnv: local, quiet: true });
-  for (const name of ["CATPROXIES_API_KEY", "CATPROXIES_REQUEST_TIMEOUT_MS", "PROXY_MARKUP_PERCENT"]) {
-    if (process.env[name] === undefined && local[name] !== undefined) process.env[name] = local[name];
-  }
+  loadEnvFile(".env");
 
   const { verifySupplierIntegration } = await import("./supplier-verification");
   const result = await verifySupplierIntegration();

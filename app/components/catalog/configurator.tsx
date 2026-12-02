@@ -7,7 +7,7 @@ import {
   calculateQuote, formatRate, formatTotal, getOfferChoices, getOfferTitle, normalizeExtraSelections, optionLabel, selectOffer,
 } from "../../lib/catalog/pricing";
 import { products, type ProductId } from "../../lib/catalog/products";
-import type { Choice, Offer, PublicProduct, Variant } from "../../lib/catalog/types";
+import type { CatalogSource, Choice, Offer, PublicProduct, Variant } from "../../lib/catalog/types";
 import { ButtonLink, CheckList, Icon, IconTile } from "../ui";
 import { ExtraControls, LocationFields, QuantityControl, RadioChoices } from "./config-controls";
 
@@ -120,7 +120,7 @@ function DurationCards({ productId, variant, offer, select, checkoutPath, dashbo
               {speed && <p className="quote-description">{speed} fixed speed</p>}
               <PriceBox totalCents={current.totalCents} basis={current.basis} />
               {!dashboard && <CheckList items={variant.includes} />}
-              <ButtonLink href={checkoutHrefAt(checkoutPath, productId, variant.id, current.id)}>Preview checkout<span className="sr-only"> for {duration.label}</span></ButtonLink>
+              <ButtonLink href={checkoutHrefAt(checkoutPath, productId, variant.id, current.id, {}, undefined, current.totalCents)}>Preview checkout<span className="sr-only"> for {duration.label}</span></ButtonLink>
             </article>
           );
         })}
@@ -136,11 +136,12 @@ function DurationCards({ productId, variant, offer, select, checkoutPath, dashbo
   ) : durationOptions;
 }
 
-function DatacenterSummary({ variant, offer, totalCents, action }: {
+function DatacenterSummary({ variant, offer, totalCents, action, catalogSource }: {
   variant: Variant;
   offer: Offer;
   totalCents: number;
   action: ReactNode;
+  catalogSource: CatalogSource;
 }) {
   return (
     <div className="dash-config-stack">
@@ -156,7 +157,7 @@ function DatacenterSummary({ variant, offer, totalCents, action }: {
             )}
           </dl>
           {action}
-          <p className="summary-footnote">USD · temporary catalog</p>
+          <p className="summary-footnote">USD · {catalogSource === "catproxies" ? "live catalog preview" : "temporary catalog"}</p>
         </div>
       </section>
       <PlanIncludes variant={variant} />
@@ -164,12 +165,13 @@ function DatacenterSummary({ variant, offer, totalCents, action }: {
   );
 }
 
-function SelectedPlan({ variant, productId, initial, checkoutPath, dashboard }: {
+function SelectedPlan({ variant, productId, initial, checkoutPath, dashboard, catalogSource }: {
   variant: Variant;
   productId: ProductId;
   initial?: CheckoutSelection;
   checkoutPath: CheckoutPreviewPath;
   dashboard: boolean;
+  catalogSource: CatalogSource;
 }) {
   const [offerId, setOfferId] = useState(initial?.offer.id ?? variant.defaultOffer);
   const [extras, setExtras] = useState<Readonly<Record<string, number>>>(initial?.extras ?? {});
@@ -193,7 +195,7 @@ function SelectedPlan({ variant, productId, initial, checkoutPath, dashboard }: 
   const { totalCents } = calculateQuote(offer, variant, extras);
   const activeExtras = normalizeExtraSelections(offer, variant, extras);
   const confirmedLocation = extras.carrier ? location : { ...location, carrier: "" };
-  const checkoutAction = <ButtonLink href={checkoutHrefAt(checkoutPath, productId, variant.id, offer.id, activeExtras, confirmedLocation)}>Preview checkout</ButtonLink>;
+  const checkoutAction = <ButtonLink href={checkoutHrefAt(checkoutPath, productId, variant.id, offer.id, activeExtras, confirmedLocation, totalCents)}>Preview checkout</ButtonLink>;
   const extraControls = variant.extras && (
     <ExtraControls offer={offer} extras={variant.extras} selected={extras}
       onSelect={(id, count) => setExtras((current) => ({ ...current, [id]: count }))} />
@@ -211,7 +213,7 @@ function SelectedPlan({ variant, productId, initial, checkoutPath, dashboard }: 
           {variant.note && <p className="pricing-note"><Icon name="pin" />{variant.note}</p>}
           {extraControls && <div className="surface dash-config-group">{extraControls}</div>}
         </div>
-        <DatacenterSummary variant={variant} offer={offer} totalCents={totalCents} action={checkoutAction} />
+        <DatacenterSummary variant={variant} offer={offer} totalCents={totalCents} action={checkoutAction} catalogSource={catalogSource} />
       </div>
     );
   }
@@ -271,7 +273,7 @@ function SelectedPlan({ variant, productId, initial, checkoutPath, dashboard }: 
           {checkoutHint
             ? <p className="pricing-note" role="status"><Icon name="pin" /><span>{checkoutHint}</span></p>
             : checkoutAction}
-          <p className="summary-footnote">USD · temporary catalog</p>
+          <p className="summary-footnote">USD · {catalogSource === "catproxies" ? "live catalog preview" : "temporary catalog"}</p>
         </article>
       </div>
     </>
@@ -282,11 +284,12 @@ function UnavailablePlan() {
   return <div className="surface config-unavailable" role="status"><strong>Packages unavailable</strong><p>There are no selectable packages for this plan in the current preview.</p></div>;
 }
 
-function ConfiguratorPlans({ product, initial, checkoutPath, dashboard }: {
+function ConfiguratorPlans({ product, initial, checkoutPath, dashboard, catalogSource }: {
   product: PublicProduct;
   initial?: CheckoutSelection;
   checkoutPath: CheckoutPreviewPath;
   dashboard: boolean;
+  catalogSource: CatalogSource;
 }) {
   const bandwidth = dashboard && product.id === "ipv6" ? product.variants.find(({ id }) => id === "traffic") : undefined;
   const variants = bandwidth
@@ -304,6 +307,7 @@ function ConfiguratorPlans({ product, initial, checkoutPath, dashboard }: {
         : <RadioChoices label={product.id === "residential" ? "Residential pool" : "Plan type"} choices={choices} value={variant.id}
           onSelect={setVariantId} segment />)}
       {variant ? <SelectedPlan key={variant.id} variant={variant} productId={product.id} checkoutPath={checkoutPath} dashboard={dashboard}
+        catalogSource={catalogSource}
         initial={initial?.variant.id === variant.id ? initial : undefined} /> : <UnavailablePlan />}
     </div>
   );
@@ -318,12 +322,14 @@ function readQuery() {
   return window.location.search;
 }
 
-export function Configurator({ product, checkoutPath = "/checkout-preview", dashboard = false }: {
+export function Configurator({ product, checkoutPath = "/checkout-preview", dashboard = false, catalogSource = "temporary" }: {
   product: PublicProduct;
   checkoutPath?: CheckoutPreviewPath;
   dashboard?: boolean;
+  catalogSource?: CatalogSource;
 }) {
   const search = useSyncExternalStore(subscribeToQuery, readQuery, () => "");
   const initial = search ? resolveCheckoutSelection(product, new URLSearchParams(search)) : null;
-  return <ConfiguratorPlans key={search} product={product} initial={initial ?? undefined} checkoutPath={checkoutPath} dashboard={dashboard} />;
+  return <ConfiguratorPlans key={search} product={product} initial={initial ?? undefined} checkoutPath={checkoutPath}
+    dashboard={dashboard} catalogSource={catalogSource} />;
 }

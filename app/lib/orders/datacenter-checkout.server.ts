@@ -1,16 +1,16 @@
 import "server-only";
 
-import type { Catalog } from "../catalog/catalog.server";
+import type { Catalog, CatalogPricingSource } from "../catalog/catalog.server";
 import { checkDatacenterCountryStock, type DatacenterStockCheck } from "../supplier/datacenter-stock.server";
 import { readOrderRequest, validateOrderSelection } from "./order-request";
 
 type DatacenterCheckoutCheck = DatacenterStockCheck | { ok: false; code: "invalid_checkout"; error: string };
 
-// Future live checkout supplies the catalog from getSupplierCatalogForCheckout.
-export async function validateDatacenterCheckoutAvailability(
-  form: FormData, catalog: Catalog<"CATPROXIES_STORE">,
+// Preview allocations are checked against the selected fresh catalog and current stock snapshot.
+export async function validateDatacenterCheckoutAvailability<Source extends CatalogPricingSource>(
+  form: FormData, catalog: Catalog<Source>,
 ): Promise<DatacenterCheckoutCheck> {
-  const request = readOrderRequest(form);
+  const request = readOrderRequest(form, "supplier");
   if ("error" in request) return { ok: false, code: "invalid_checkout", error: request.error };
   if (request.product !== "datacenter") {
     return { ok: false, code: "invalid_checkout", error: "Choose a Datacenter package." };

@@ -1,10 +1,9 @@
 import "server-only";
 
-const apiBaseUrl = "https://catproxies.com/api/v1/public";
+const apiBaseUrl = "https://catproxies.com/api/v1/user";
 const defaultTimeoutMs = 10_000;
-const maxStorePageSize = 100;
-const maxStorePages = 100;
-const datacenterCountryCodes = ["US", "CA", "DE", "GB", "NL"] as const;
+const maxPackagePageSize = 100;
+const maxPackagePages = 100;
 const errorMessages = {
   configuration: "CatProxies API configuration is missing or invalid.",
   timeout: "The CatProxies request timed out.",
@@ -15,7 +14,7 @@ const errorMessages = {
   request_failed: "The CatProxies API rejected the request.",
   invalid_request: "The CatProxies request parameters are invalid.",
   invalid_response: "The CatProxies API returned an invalid response.",
-  pagination_limit: "The CatProxies store exceeded the pagination limit.",
+  pagination_limit: "The CatProxies catalog exceeded the pagination limit.",
 } as const;
 
 export class CatProxiesError extends Error {
@@ -25,34 +24,31 @@ export class CatProxiesError extends Error {
   }
 }
 
-export type CatProxiesAccount = {
-  rateLimits: {
-    requestsPerHour: number;
-    requestsUsed: number;
-    requestsRemaining: number;
-    resetAt: string;
-  };
+type CatProxiesAccount = {
+  rateLimits: { requestsPerHour: number };
 };
 
-export type CatProxiesStoreQuery = {
+type CatProxiesProduct = "DatacenterP" | "Ipv6p";
+
+type CatProxiesPackagesQuery = {
   page?: number;
   pageSize?: number;
-  proxyType?: string;
+  proxyType: CatProxiesProduct;
 };
 
 export type CatProxiesPackage = {
-  packageId: string;
+  id: string;
   title: string;
-  proxyType: string;
-  resellerPrice: number;
-  bandwidth: number | string | null;
+  proxyType: CatProxiesProduct;
+  price: number;
+  bandwidth: unknown;
   ips: number | null;
   speed: number | null;
   days: number;
-  hidden?: boolean;
+  hidden: boolean;
 };
 
-type StoreField = keyof CatProxiesPackage | "product" | "response envelope" | "products" | "pagination";
+type PackageField = keyof CatProxiesPackage | "package" | "response envelope" | "packages" | "pagination";
 
 export function describeBandwidth(value: unknown): string {
   if (value === null) return "null";
@@ -60,7 +56,7 @@ export function describeBandwidth(value: unknown): string {
   if (isNonnegativeNumber(value)) return value === 0 ? "numeric zero" : "positive number";
   if (typeof value !== "string") return "unexpected type or number";
   if (/^unlimited$/i.test(value.trim())) return "text marker for unlimited";
-  if (isBandwidth(value)) return Number(value) === 0 ? "string zero" : "positive numeric string";
+  if (/^\d+(?:\.\d+)?$/.test(value)) return Number(value) === 0 ? "string zero" : "positive numeric string";
   return "other text";
 }
 
@@ -68,28 +64,26 @@ export function hasDatacenterUnlimitedTitle(product: { proxyType: unknown; title
   return product.proxyType === "DatacenterP" && typeof product.title === "string" && /\bunlimited\b/i.test(product.title);
 }
 
-export class CatProxiesStoreResponseError extends CatProxiesError {
-  constructor(readonly field: StoreField, readonly unlimitedBandwidthShape?: string, readonly bandwidthShape?: string) {
+export class CatProxiesPackagesResponseError extends CatProxiesError {
+  constructor(readonly field: PackageField, readonly unlimitedBandwidthShape?: string, readonly bandwidthShape?: string) {
     super("invalid_response");
   }
 }
 
-export type CatProxiesStorePage = {
-  payload: { products: CatProxiesPackage[]; totalProducts: number };
-  pagination: { page: number; pageSize: number; totalPages: number; hasMore: boolean };
+type CatProxiesPackagesPage = {
+  packages: CatProxiesPackage[];
+  pagination: { page: number; pageSize: number; total: number; pages: number };
 };
 
-type DatacenterCountryCode = typeof datacenterCountryCodes[number];
-
 export type CatProxiesDatacenterAvailability = {
-  countries: { code: DatacenterCountryCode; name: string; available: number }[];
-  allowedCountryCodes: DatacenterCountryCode[];
+  countries: { code: string; name: string; available: number }[];
+  allowedCountryCodes: string[];
 };
 
 function requestConfiguration() {
   const apiKey = process.env.CATPROXIES_API_KEY?.trim();
   const timeoutMs = Number(process.env.CATPROXIES_REQUEST_TIMEOUT_MS?.trim() || defaultTimeoutMs);
-  if (!apiKey || !/^cp_[0-9a-fA-F]{64}$/.test(apiKey)
+  if (!apiKey || !/^cp_[A-Za-z0-9._~+/-]+=*$/.test(apiKey)
     || !Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 2_147_483_647) {
     throw new CatProxiesError("configuration");
   }
@@ -150,128 +144,111 @@ function isNonemptyString(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0;
 }
 
-function hasSuccessPayload(response: unknown): response is Record<string, unknown> & { payload: Record<string, unknown> } {
-  return isRecord(response) && response.type === "response"
-    && isNonemptyString(response.message) && isRecord(response.payload);
+function hasSuccessPayload(response: unknown): response is Record<string, unknown> {
+  return isRecord(response) && response.type === "response" && isNonemptyString(response.message);
 }
 
-function isBandwidth(value: unknown): value is CatProxiesPackage["bandwidth"] {
-  // CatProxies documents bandwidth "0" for unlimited IPv6 plans.
-  return value === null || isNonnegativeNumber(value)
-    || (typeof value === "string" && /^\d+(?:\.\d+)?$/.test(value) && isNonnegativeNumber(Number(value)));
-}
-
-function readPackage(product: unknown, filter?: string): CatProxiesPackage {
-  if (!isRecord(product)) throw new CatProxiesStoreResponseError("product");
-  const { packageId, title, proxyType, resellerPrice, bandwidth, ips, speed, days, hidden } = product;
-  const unlimitedBandwidthShape = hasDatacenterUnlimitedTitle({ proxyType, title }) ? describeBandwidth(bandwidth) : undefined;
-  if (!isNonemptyString(packageId)) throw new CatProxiesStoreResponseError("packageId", unlimitedBandwidthShape);
-  if (!isNonemptyString(title)) throw new CatProxiesStoreResponseError("title", unlimitedBandwidthShape);
-  if (!isNonemptyString(proxyType) || (filter !== undefined && proxyType !== filter)) {
-    throw new CatProxiesStoreResponseError("proxyType", unlimitedBandwidthShape);
+function readPackage(product: unknown, proxyType: CatProxiesProduct): CatProxiesPackage {
+  if (!isRecord(product)) throw new CatProxiesPackagesResponseError("package");
+  const { id, title, proxyType: responseProxyType, price, bandwidth, ips, speed, days, hidden } = product;
+  const unlimitedBandwidthShape = hasDatacenterUnlimitedTitle({ proxyType: responseProxyType, title })
+    ? describeBandwidth(bandwidth)
+    : undefined;
+  if (!isNonemptyString(id)) throw new CatProxiesPackagesResponseError("id", unlimitedBandwidthShape);
+  if (!isNonemptyString(title)) throw new CatProxiesPackagesResponseError("title", unlimitedBandwidthShape);
+  if (responseProxyType !== proxyType) throw new CatProxiesPackagesResponseError("proxyType", unlimitedBandwidthShape);
+  if (!isNonnegativeNumber(price)) throw new CatProxiesPackagesResponseError("price", unlimitedBandwidthShape);
+  if (ips !== null && !isNonnegativeInteger(ips)) throw new CatProxiesPackagesResponseError("ips", unlimitedBandwidthShape);
+  if (speed !== null && !isNonnegativeNumber(speed)) throw new CatProxiesPackagesResponseError("speed", unlimitedBandwidthShape);
+  // A speed cap identifies an unlimited IPv6 plan without interpreting its bandwidth field.
+  if (!(proxyType === "Ipv6p" && speed !== null && speed > 0) && !isNonnegativeNumber(bandwidth)) {
+    throw new CatProxiesPackagesResponseError("bandwidth", unlimitedBandwidthShape, describeBandwidth(bandwidth));
   }
-  if (!isNonnegativeNumber(resellerPrice)) throw new CatProxiesStoreResponseError("resellerPrice", unlimitedBandwidthShape);
-  if (!isBandwidth(bandwidth)) throw new CatProxiesStoreResponseError("bandwidth", unlimitedBandwidthShape, describeBandwidth(bandwidth));
-  if (ips !== null && !isNonnegativeInteger(ips)) throw new CatProxiesStoreResponseError("ips", unlimitedBandwidthShape);
-  if (speed !== null && !isNonnegativeNumber(speed)) throw new CatProxiesStoreResponseError("speed", unlimitedBandwidthShape);
-  if (!isNonnegativeInteger(days)) throw new CatProxiesStoreResponseError("days", unlimitedBandwidthShape);
-  if (hidden !== undefined && typeof hidden !== "boolean") throw new CatProxiesStoreResponseError("hidden", unlimitedBandwidthShape);
-  return { packageId, title, proxyType, resellerPrice, bandwidth, ips, speed, days, ...(hidden === undefined ? {} : { hidden }) };
+  if (!isNonnegativeInteger(days)) throw new CatProxiesPackagesResponseError("days", unlimitedBandwidthShape);
+  if (typeof hidden !== "boolean") throw new CatProxiesPackagesResponseError("hidden", unlimitedBandwidthShape);
+  return { id, title, proxyType, price, bandwidth, ips, speed, days, hidden };
 }
 
 export async function getCatProxiesAccount(): Promise<CatProxiesAccount> {
   const response = await getJson("/account");
-  if (!isRecord(response) || !isRecord(response.rateLimits)) {
+  if (!hasSuccessPayload(response) || !isRecord(response.payload)) {
     throw new CatProxiesError("invalid_response");
   }
 
-  const { requestsPerHour, requestsUsed, requestsRemaining, resetAt } = response.rateLimits;
-  if (!isNonnegativeInteger(requestsPerHour) || !isNonnegativeInteger(requestsUsed) || !isNonnegativeInteger(requestsRemaining)
-    || typeof resetAt !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(resetAt)
-    || !Number.isFinite(Date.parse(resetAt))) {
+  const { rateLimits, balance, currency, pricing, totalOrders, activeOrders } = response.payload;
+  if (!isRecord(rateLimits) || !isNonnegativeInteger(rateLimits.requestsPerHour) || rateLimits.requestsPerHour < 1
+    || !isNonnegativeNumber(balance) || currency !== "USD" || pricing !== "retail"
+    || !isNonnegativeInteger(totalOrders) || !isNonnegativeInteger(activeOrders) || activeOrders > totalOrders) {
     throw new CatProxiesError("invalid_response");
   }
 
-  return { rateLimits: { requestsPerHour, requestsUsed, requestsRemaining, resetAt } };
+  return { rateLimits: { requestsPerHour: rateLimits.requestsPerHour } };
 }
 
-export async function getCatProxiesStorePage({ page = 1, pageSize = 20, proxyType }: CatProxiesStoreQuery = {}): Promise<CatProxiesStorePage> {
-  if (!isNonnegativeInteger(page) || page < 1 || !isNonnegativeInteger(pageSize) || pageSize < 1 || pageSize > maxStorePageSize
-    || (proxyType !== undefined && !isNonemptyString(proxyType))) {
+export async function getCatProxiesPackagesPage(
+  { page = 1, pageSize = 50, proxyType }: CatProxiesPackagesQuery,
+): Promise<CatProxiesPackagesPage> {
+  if (!isNonnegativeInteger(page) || page < 1 || !isNonnegativeInteger(pageSize) || pageSize < 1 || pageSize > maxPackagePageSize
+    || (proxyType !== "DatacenterP" && proxyType !== "Ipv6p")) {
     throw new CatProxiesError("invalid_request");
   }
 
-  const query = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
-  if (proxyType !== undefined) query.set("proxyType", proxyType);
+  const query = new URLSearchParams({ page: String(page), pageSize: String(pageSize), proxyType });
+  const response = await getJson(`/packages?${query}`);
+  if (!hasSuccessPayload(response) || !isRecord(response.payload)) throw new CatProxiesPackagesResponseError("response envelope");
+  if (!isRecord(response.pagination)) throw new CatProxiesPackagesResponseError("pagination");
 
-  const response = await getJson(`/store?${query}`);
-  if (!hasSuccessPayload(response)) throw new CatProxiesStoreResponseError("response envelope");
-  if (!isRecord(response.pagination)) throw new CatProxiesStoreResponseError("pagination");
-
-  const { products, totalProducts } = response.payload;
-  const { page: returnedPage, pageSize: returnedPageSize, totalPages, hasMore } = response.pagination;
-  if (!Array.isArray(products)) throw new CatProxiesStoreResponseError("products");
-  if (!isNonnegativeInteger(totalProducts) || products.length > pageSize || products.length > totalProducts
-    || returnedPage !== page || returnedPageSize !== pageSize || !isNonnegativeInteger(totalPages) || typeof hasMore !== "boolean"
-    || hasMore !== (page < totalPages) || (totalPages === 0 && totalProducts > 0)
-    || (page > totalPages && products.length > 0)) {
-    throw new CatProxiesStoreResponseError("pagination");
+  const { packages } = response.payload;
+  const { page: returnedPage, pageSize: returnedPageSize, Total: total, Pages: pages } = response.pagination;
+  if (!Array.isArray(packages)) throw new CatProxiesPackagesResponseError("packages");
+  if (returnedPage !== page || !isNonnegativeInteger(returnedPageSize) || returnedPageSize < 1 || returnedPageSize > pageSize
+    || !isNonnegativeInteger(total) || !isNonnegativeInteger(pages)
+    || (pages !== Math.ceil(total / returnedPageSize) && !(total === 0 && pages === 1))
+    || packages.length !== Math.min(returnedPageSize, Math.max(0, total - (page - 1) * returnedPageSize))) {
+    throw new CatProxiesPackagesResponseError("pagination");
   }
 
   return {
-    payload: { products: products.map((product: unknown) => readPackage(product, proxyType)), totalProducts },
-    pagination: { page, pageSize, totalPages, hasMore },
+    packages: packages.map((product: unknown) => readPackage(product, proxyType)),
+    pagination: { page, pageSize: returnedPageSize, total, pages },
   };
 }
 
 export async function getAllCatProxiesPackages(
-  { pageSize = maxStorePageSize, proxyType }: Omit<CatProxiesStoreQuery, "page"> = {},
+  { pageSize, proxyType }: Omit<CatProxiesPackagesQuery, "page">,
 ): Promise<CatProxiesPackage[]> {
-  const products: CatProxiesPackage[] = [];
-  let expectedTotalProducts: number | undefined;
-  let expectedTotalPages: number | undefined;
-  for (let page = 1; page <= maxStorePages; page += 1) {
-    const { payload, pagination } = await getCatProxiesStorePage({ page, pageSize, proxyType });
-    if (pagination.totalPages > maxStorePages) break;
-    expectedTotalProducts ??= payload.totalProducts;
-    expectedTotalPages ??= pagination.totalPages;
-    if (payload.totalProducts !== expectedTotalProducts || pagination.totalPages !== expectedTotalPages) {
-      throw new CatProxiesStoreResponseError("pagination");
-    }
-    products.push(...payload.products);
-    if (products.length > expectedTotalProducts) throw new CatProxiesStoreResponseError("pagination");
-    if (!pagination.hasMore) {
-      if (products.length !== expectedTotalProducts) throw new CatProxiesStoreResponseError("pagination");
-      return products;
-    }
-  }
-  throw new CatProxiesError("pagination_limit");
-}
+  const { packages, pagination: expected } = await getCatProxiesPackagesPage({ pageSize, proxyType });
+  if (expected.pages > maxPackagePages) throw new CatProxiesError("pagination_limit");
 
-function isDatacenterCountryCode(value: unknown): value is DatacenterCountryCode {
-  return datacenterCountryCodes.some((code) => code === value);
+  for (let page = 2; page <= expected.pages; page += 1) {
+    const next = await getCatProxiesPackagesPage({ page, pageSize: expected.pageSize, proxyType });
+    const { pagination } = next;
+    if (pagination.total !== expected.total || pagination.pages !== expected.pages || pagination.pageSize !== expected.pageSize) {
+      throw new CatProxiesPackagesResponseError("pagination");
+    }
+    packages.push(...next.packages);
+  }
+  return packages;
 }
 
 export async function getCatProxiesDatacenterCountries(): Promise<CatProxiesDatacenterAvailability> {
-  const response = await getJson("/datacenterp-countries");
-  if (!hasSuccessPayload(response)) throw new CatProxiesError("invalid_response");
-
-  const { countries, allowedCountryCodes } = response.payload;
-  if (!Array.isArray(countries) || !Array.isArray(allowedCountryCodes) || !allowedCountryCodes.every(isDatacenterCountryCode)) {
+  const response = await getJson("/packages/datacenterp-countries");
+  // The stock array is unpaginated. The supplier may include an empty pagination object.
+  if (!hasSuccessPayload(response) || !Array.isArray(response.payload)) {
     throw new CatProxiesError("invalid_response");
   }
 
-  const remainingCodes = new Set(allowedCountryCodes);
-  if (remainingCodes.size !== allowedCountryCodes.length) throw new CatProxiesError("invalid_response");
-  const availability = countries.map((country: unknown) => {
+  const countryCodes = new Set<string>();
+  const countries = response.payload.map((country: unknown) => {
     if (!isRecord(country)) throw new CatProxiesError("invalid_response");
     const { code, name, available } = country;
-    if (!isDatacenterCountryCode(code) || !isNonemptyString(name) || !isNonnegativeInteger(available)
-      || !remainingCodes.delete(code)) {
+    if (typeof code !== "string" || !/^[A-Z]{2}$/.test(code) || countryCodes.has(code)
+      || !isNonemptyString(name) || !isNonnegativeInteger(available)) {
       throw new CatProxiesError("invalid_response");
     }
+    countryCodes.add(code);
     return { code, name, available };
   });
 
-  return { countries: availability, allowedCountryCodes };
+  return { countries, allowedCountryCodes: [...countryCodes] };
 }

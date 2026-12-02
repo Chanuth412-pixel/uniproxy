@@ -3,6 +3,8 @@ import { unstable_rethrow } from "next/navigation";
 import { cache, Suspense, type ReactNode } from "react";
 import mascot from "../../../public/uni-network.webp";
 import { readCheckoutSelection, toCheckoutQuery, type CheckoutParameters } from "../../lib/catalog/checkout-params";
+import { getCheckoutContext } from "../../lib/catalog/checkout-context.server";
+import { getCheckoutCatalog } from "../../lib/catalog/catalog-source.server";
 import { formatTotal, getOfferTitle } from "../../lib/catalog/pricing";
 import { Brand, Icon, PageLink } from "../ui";
 import { AuthForm, type AuthMode } from "./auth-form";
@@ -25,11 +27,11 @@ async function AccountCheckoutSummary({ searchParams }: Pick<AuthPageProps, "sea
   const selection = await readAccountSelection(searchParams);
   if (!selection) return null;
 
-  let summary: { name: string; offerTitle: string; total: string; href: string };
+  let summary: { name: string; offerTitle: string; total: string; href: string; quoteChanged: boolean };
   try {
-    // Catalog initialization belongs to the optional summary, including when it fails.
-    const { getCheckoutContext } = await import("../../lib/catalog/checkout-context.server");
-    const context = getCheckoutContext(selection.query);
+    const catalog = await getCheckoutCatalog();
+    if (!catalog.catalog) return null;
+    const context = getCheckoutContext(selection.query, catalog.catalog, catalog.source);
     if (!context) return null;
 
     const { variant, offer, quote } = context.selection;
@@ -38,6 +40,7 @@ async function AccountCheckoutSummary({ searchParams }: Pick<AuthPageProps, "sea
       offerTitle: getOfferTitle(variant, offer),
       total: formatTotal(quote.totalCents),
       href: `/checkout-preview?${context.query}`,
+      quoteChanged: context.quoteNeedsConfirmation,
     };
   } catch (error) {
     unstable_rethrow(error);
@@ -50,7 +53,8 @@ async function AccountCheckoutSummary({ searchParams }: Pick<AuthPageProps, "sea
       <div>
         <strong>{summary.name}</strong>
         <p>{summary.offerTitle} · {summary.total}</p>
-        <PageLink href={summary.href} className="auth-link">Return to checkout</PageLink>
+        {summary.quoteChanged && <p role="status">The catalog price changed. Review and confirm the updated quote.</p>}
+        <PageLink href={summary.href} className="auth-link">Review current checkout price</PageLink>
       </div>
     </aside>
   );
