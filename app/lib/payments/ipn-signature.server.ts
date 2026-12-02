@@ -55,6 +55,10 @@ function sortJsonKeys(value: unknown): unknown {
   return value;
 }
 
+export function canonicalizePaymentPayload(value: unknown): string | undefined {
+  return JSON.stringify(sortJsonKeys(value));
+}
+
 export function verifyNowPaymentsIpnSignature(
   rawPayload: string,
   headers: Headers,
@@ -75,7 +79,7 @@ export function verifyNowPaymentsIpnSignature(
   }
   if (!hasValidPaymentShape(payload)) return false;
 
-  const canonicalPayload = JSON.stringify(sortJsonKeys(payload));
+  const canonicalPayload = canonicalizePaymentPayload(payload);
   if (canonicalPayload === undefined) return false;
 
   const expected = createHmac("sha512", secret).update(canonicalPayload, "utf8").digest();

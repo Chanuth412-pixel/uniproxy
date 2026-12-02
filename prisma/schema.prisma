@@ -21,6 +21,67 @@ enum OrderProductType {
 
 enum OrderStatus {
   TEST
+  AWAITING_PAYMENT
+}
+
+enum OrderMode {
+  TEST
+  PAYABLE
+}
+
+enum PaymentEnvironment {
+  SANDBOX
+  PRODUCTION
+}
+
+enum PaymentPurpose {
+  WALLET_DEPOSIT
+  ORDER_PAYMENT
+}
+
+enum PaymentStatus {
+  PENDING
+  REVIEW_REQUIRED
+  SUCCEEDED
+  CLOSED_UNPAID
+  REFUNDED
+}
+
+enum InvoiceCreationStatus {
+  PREPARED
+  REQUESTING
+  CREATED
+  UNKNOWN
+  REJECTED
+}
+
+enum ProviderPaymentStatus {
+  waiting
+  confirming
+  confirmed
+  sending
+  partially_paid
+  finished
+  failed
+  refunded
+  expired
+}
+
+enum PaymentVerificationStatus {
+  PENDING
+  VERIFIED
+  REVIEW_REQUIRED
+}
+
+enum PaymentEventSource {
+  IPN
+  RECONCILIATION
+}
+
+enum PaymentEventStatus {
+  PENDING
+  PROCESSED
+  REVIEW_REQUIRED
 }
 
 enum OrderPricingSource {
@@ -35,6 +96,7 @@ model User {
   createdAt    DateTime  @default(now()) @db.Timestamptz(3)
   sessions     Session[]
   orders       Order[]
+  payments     Payment[]
 }
 
 model Order {
@@ -58,6 +120,9 @@ model Order {
   sellingPriceCents     Int
   currency              String            @default("USD") @db.Char(3)
   status                OrderStatus       @default(TEST)
+  mode                  OrderMode         @default(TEST)
+  paymentEnvironment    PaymentEnvironment?
+  payment               Payment?
   pricingSource         OrderPricingSource @default(TEMPORARY_CATALOG)
   idempotencyKey        String            @db.Uuid
   requestFingerprint    String            @db.Char(64)
@@ -85,4 +150,102 @@ model AuthRateLimit {
   resetAt  DateTime @db.Timestamptz(3)
 
   @@index([resetAt])
+}
+
+model Payment {
+  id                  String             @id @default(uuid()) @db.Uuid
+  reference           String             @unique @db.VarChar(40)
+  customerId          String             @db.Uuid
+  customer            User               @relation(fields: [customerId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  purpose             PaymentPurpose
+  orderId             String?            @unique @db.Uuid
+  order               Order?             @relation(fields: [orderId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  environment         PaymentEnvironment
+  expectedAmountCents Int
+  currency            String             @default("USD") @db.Char(3)
+  status              PaymentStatus      @default(PENDING)
+  idempotencyKey      String             @db.Uuid
+  requestFingerprint  String             @db.Char(64)
+  createdAt           DateTime           @default(now()) @db.Timestamptz(3)
+  updatedAt           DateTime           @default(now()) @updatedAt @db.Timestamptz(3)
+  completedAt         DateTime?          @db.Timestamptz(3)
+  attempts            PaymentAttempt[]
+
+  @@unique([id, environment])
+  @@unique([customerId, environment, idempotencyKey])
+  @@index([customerId, environment, createdAt(sort: Desc), id(sort: Desc)])
+}
+
+model PaymentAttempt {
+  id                  String                @id @default(uuid()) @db.Uuid
+  reference           String                @unique @db.VarChar(40)
+  paymentId           String                @db.Uuid
+  environment         PaymentEnvironment
+  payment             Payment               @relation(fields: [paymentId, environment], references: [id, environment], onDelete: Restrict, onUpdate: Restrict)
+  attemptNumber       Int
+  idempotencyKey      String                @db.Uuid
+  requestFingerprint  String                @db.Char(64)
+  creationStatus      InvoiceCreationStatus @default(PREPARED)
+  providerInvoiceId   String?
+  invoiceUrl          String?
+  requestSnapshot     Json
+  lastErrorCode       String?               @db.VarChar(64)
+  createdAt           DateTime              @default(now()) @db.Timestamptz(3)
+  updatedAt           DateTime              @default(now()) @updatedAt @db.Timestamptz(3)
+  requestStartedAt    DateTime?             @db.Timestamptz(3)
+  invoiceCreatedAt    DateTime?             @db.Timestamptz(3)
+  lastReconciledAt    DateTime?             @db.Timestamptz(3)
+  nextReconcileAt     DateTime?             @db.Timestamptz(3)
+  providerPayments    ProviderPayment[]
+
+  @@unique([id, environment])
+  @@unique([paymentId, attemptNumber])
+  @@unique([paymentId, idempotencyKey])
+  @@unique([environment, providerInvoiceId])
+  @@index([creationStatus, nextReconcileAt])
+}
+
+model ProviderPayment {
+  id                      String                    @id @default(uuid()) @db.Uuid
+  attemptId               String                    @db.Uuid
+  environment             PaymentEnvironment
+  attempt                 PaymentAttempt            @relation(fields: [attemptId, environment], references: [id, environment], onDelete: Restrict, onUpdate: Restrict)
+  providerPaymentId       String
+  parentProviderPaymentId String?
+  purchaseId              String?
+  providerStatus          ProviderPaymentStatus
+  verificationStatus      PaymentVerificationStatus @default(PENDING)
+  amountSnapshot          Json
+  firstSeenAt             DateTime                  @default(now()) @db.Timestamptz(3)
+  updatedAt               DateTime                  @default(now()) @updatedAt @db.Timestamptz(3)
+  lastVerifiedAt          DateTime?                 @db.Timestamptz(3)
+  completedAt             DateTime?                 @db.Timestamptz(3)
+  refundedAt              DateTime?                 @db.Timestamptz(3)
+  events                  PaymentEvent[]
+
+  @@unique([id, environment, providerPaymentId])
+  @@unique([environment, providerPaymentId])
+  @@index([attemptId, environment])
+}
+
+model PaymentEvent {
+  id                      String              @id @default(uuid()) @db.Uuid
+  environment             PaymentEnvironment
+  providerPaymentRecordId String?             @db.Uuid
+  providerPaymentId       String
+  providerPayment         ProviderPayment?    @relation(fields: [providerPaymentRecordId, environment, providerPaymentId], references: [id, environment, providerPaymentId], onDelete: Restrict, onUpdate: Restrict, map: "PaymentEvent_provider_payment_fkey")
+  providerInvoiceId       String?
+  attemptReference        String?
+  source                  PaymentEventSource
+  payloadHash             String              @db.Char(64)
+  payload                 Json
+  processingStatus        PaymentEventStatus  @default(PENDING)
+  reasonCode              String?             @db.VarChar(64)
+  receivedAt              DateTime            @default(now()) @db.Timestamptz(3)
+  processedAt             DateTime?           @db.Timestamptz(3)
+
+  @@unique([environment, source, payloadHash])
+  @@index([processingStatus, receivedAt])
+  @@index([environment, providerPaymentId])
+  @@index([providerPaymentRecordId, environment, providerPaymentId], map: "PaymentEvent_provider_payment_idx")
 }

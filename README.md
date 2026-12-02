@@ -32,6 +32,16 @@ The account and package responses omit an effective new-purchase cost, VAT, and 
 
 Live verification observed 69 Datacenter packages with positive bandwidth and 18 packages titled Unlimited with numeric `bandwidth: 0`, across 1-, 7- and 30-day terms. The live mapper requires the Unlimited title and zero-bandwidth value to agree. A supplier `speed: 0` value means no speed cap is provided; it is not interpreted as zero usable speed. The seven observed IPv6 packages have positive bandwidth and no IPv6 Unlimited packages were returned. Live catalogs contain only mapped supplier packages, so temporary IPv6 Unlimited offers are not copied into the live catalog. The temporary catalog remains available by selecting `UNIPROXY_CATALOG_SOURCE=temporary`. [Full customer API reference](https://catproxies.com/docs/api/llms-full.txt)
 
+## Payment persistence
+
+Phase 5.3 adds customer-owned payment obligations, invoice attempts, provider payment records and a deduplicated event inbox. PostgreSQL enforces USD integer cents, environment relationships, immutable order classification and payable-order ownership and price matching. Existing orders receive the `TEST` classification by default.
+
+The migration is prepared at `prisma/migrations/20261202000000_add_payment_persistence/migration.sql`. Apply it through `npm run db:migrate` against the intended database, then regenerate the Prisma client with `npm run db:generate` before type checking. The migration includes SQL triggers, checks and a partial unique index that must be retained when changing the schema.
+
+Payment persistence accepts an authenticated customer identity in server-only repository calls. Signature-verified callback events await reconciliation. Invoice delivery, settlement, wallet accounting and supplier fulfillment remain future phases.
+
+See [database setup](docs/DATABASE.md), [payment integration](docs/PAYMENT_INTEGRATION.md), [testing](docs/TESTING.md) and [development status](docs/DEVELOPMENT_STATUS.md).
+
 ## Learn More
 
 To learn more about Next.js, take a look at the following resources:
