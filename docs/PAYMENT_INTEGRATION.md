@@ -48,3 +48,34 @@ The existing API client remains server-only and disabled by default. It selects 
 ## Remaining decisions
 
 The business model, fee treatment, partial-payment policy, additional-payment handling, refund accounting and provider-supported recovery of lost invoice responses need review before activation. Wallet ledger entries, settlement operations, payment routes, callback endpoints and supplier purchases are subsequent work. The current live supplier catalog uses provisional acquisition pricing, as described in the README.
+
+## Invoice Creation Service — Phase 5.4
+
+Implemented in `app/lib/payments/invoice-service.server.ts`.
+
+The invoice service connects the payment persistence layer to the NOWPayments API client.
+
+### Responsibilities
+
+- Validate customer ownership.
+- Retrieve an existing prepared payment attempt.
+- Construct invoices using stored payment amounts.
+- Prevent duplicate invoice creation through atomic state transitions.
+- Validate and persist invoice responses.
+- Return existing invoices for repeated requests.
+- Block automatic retries when invoice creation outcomes are uncertain.
+- Restrict invoice creation to the sandbox environment.
+
+### Verification
+
+Run `npm.cmd run test:payments:invoice`.
+
+Eight automated tests cover invoice creation, concurrency, network failures, amount validation, URL validation, environment isolation, customer ownership and completed payments.
+
+### Current limitations
+
+- No customer-facing payment endpoint.
+- No automatic payment settlement.
+- No wallet accounting.
+- No live provider verification yet.
+- Production invoice creation and supplier purchasing remain disabled.

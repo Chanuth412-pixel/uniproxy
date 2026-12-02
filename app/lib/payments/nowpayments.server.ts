@@ -108,8 +108,21 @@ function httpError(status: number): NowPaymentsError {
   return new NowPaymentsError("request_failed", status);
 }
 
-async function requestJson(path: `/${string}`, method: "GET" | "POST", body?: string, expectedStatus = 200): Promise<unknown> {
+async function requestJson(path: `/${string}`,
+  method: "GET" | "POST",
+  body?: string,
+  expectedStatus = 200,
+  expectedEnvironment?: NowPaymentsEnvironment,
+): Promise<unknown> {
   const { environment, apiKey, timeoutMs } = requestConfiguration();
+  
+  if (
+    expectedEnvironment !== undefined &&
+    environment !== expectedEnvironment
+  ) {
+    throw new NowPaymentsError("configuration");
+  }
+
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
 
@@ -293,9 +306,9 @@ function readPaymentStatus(value: unknown): NowPaymentsPaymentStatus {
   return payment;
 }
 
-export async function createNowPaymentsInvoice(input: CreateNowPaymentsInvoiceInput): Promise<NowPaymentsInvoice> {
+export async function createNowPaymentsInvoice(input: CreateNowPaymentsInvoiceInput,expectedEnvironment?: NowPaymentsEnvironment,): Promise<NowPaymentsInvoice> {
   validateInvoiceInput(input);
-  const response = await requestJson("/invoice", "POST", invoiceRequestBody(input), 201);
+  const response = await requestJson("/invoice", "POST", invoiceRequestBody(input), 201,expectedEnvironment,);
   return readInvoice(response);
 }
 
