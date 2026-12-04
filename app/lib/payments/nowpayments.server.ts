@@ -312,8 +312,21 @@ export async function createNowPaymentsInvoice(input: CreateNowPaymentsInvoiceIn
   return readInvoice(response);
 }
 
-export async function getNowPaymentsPaymentStatus(paymentId: PaymentIdentifier): Promise<NowPaymentsPaymentStatus> {
-  if (!isPaymentIdentifier(paymentId)) throw new NowPaymentsError("invalid_request");
-  const response = await requestJson(`/payment/${encodeURIComponent(String(paymentId))}`, "GET");
+export async function getNowPaymentsPaymentStatus(
+  paymentId: PaymentIdentifier,
+  expectedEnvironment?: NowPaymentsEnvironment,
+): Promise<NowPaymentsPaymentStatus> {
+  if (!isPaymentIdentifier(paymentId)) {
+    throw new NowPaymentsError("invalid_request");
+  }
+
+  const response = await requestJson(
+    `/payment/${encodeURIComponent(String(paymentId))}`,
+    "GET",
+    undefined,
+    200,
+    expectedEnvironment,
+  );
+
   return readPaymentStatus(response);
 }

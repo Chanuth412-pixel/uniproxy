@@ -79,3 +79,15 @@ Eight automated tests cover invoice creation, concurrency, network failures, amo
 - No wallet accounting.
 - No live provider verification yet.
 - Production invoice creation and supplier purchasing remain disabled.
+
+## Reconciliation Worker
+
+The reconciliation worker retrieves pending sandbox IPN events from PostgreSQL and processes them using the existing reconciliation service.
+
+It supports bounded batch sizes, cursor-based pagination, environment isolation and individual event failure handling.
+
+The worker does not settle payments or change customer balances.
+
+Run its automated tests using `npm.cmd run test:payments:worker`.
+
+Periodic execution, retry scheduling and operational monitoring are not yet implemented.

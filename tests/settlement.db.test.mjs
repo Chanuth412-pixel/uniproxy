@@ -1,0 +1,703 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { randomUUID, createHash } from "node:crypto";
+import { PrismaPg } from "@prisma/adapter-pg";
+
+import * as prismaModule
+  from "../app/generated/prisma/client.ts";
+
+import * as serviceModule from "../app/lib/payments/settlement.server.ts";
+import * as policyModule from "../app/lib/payments/settlement-policy.server.ts";
+
+const { settleSandboxPayment } = serviceModule.default ?? serviceModule;
+const { assessPaymentForSettlement } = policyModule.default ?? policyModule;
+
+const { PrismaClient } =
+  prismaModule.default ?? prismaModule;
+
+// Run each test in a transaction and roll it back.
+async function withDatabase(run, options = {}) {
+  const connectionString =
+    process.env.PAYMENT_TEST_DATABASE_URL;
+
+  assert.ok(connectionString, "Test database required");
+
+  const url = new URL(connectionString);
+
+  assert.equal(url.hostname, "127.0.0.1");
+  assert.equal(url.port, "5433");
+  assert.equal(url.pathname, "/uniproxy_order_test");
+
+  const database = new PrismaClient({
+    adapter: new PrismaPg({ connectionString }),
+  });
+
+  const rollback = new Error("Test rollback");
+
+  try {
+    await database.$transaction(async (tx) => {
+      await run(tx);
+      throw rollback;
+    }, options);
+  } catch (error) {
+    if (error !== rollback) throw error;
+  } finally {
+    await database.$disconnect();
+  }
+}
+
+async function createOrder(tx, mode = "PAYABLE") {
+  const customer = await tx.user.create({
+    data: {
+      email: `${randomUUID()}@example.test`,
+      passwordHash: "test-only",
+      role: "CUSTOMER",
+    },
+  });
+
+  return tx.order.create({
+    data: {
+      reference: `UPO-${randomUUID().replaceAll("-", "")}`,
+      customerId: customer.id,
+      productType: "IPV6",
+      packageId: "test-package",
+      packageName: "Test IPv6 Package",
+      configuration: {},
+      durationDays: 30,
+      bandwidthGb: 100,
+      countryAllocation: {},
+      addOns: [],
+      catalogBasePriceCents: 2000,
+      markupPercent: 12,
+      sellingPriceCents: 2240,
+      currency: "USD",
+      mode,
+      status:
+        mode === "TEST" ? "TEST" : "AWAITING_PAYMENT",
+      paymentEnvironment:
+        mode === "TEST" ? null : "SANDBOX",
+      idempotencyKey: randomUUID(),
+      requestFingerprint: "a".repeat(64),
+    },
+  });
+}
+
+async function createEvidence(tx, order, options = {}) {
+  const payment = await tx.payment.create({
+    data: {
+      reference: `UPP-${randomUUID().replaceAll("-", "")}`,
+      customerId: order.customerId,
+      purpose: "ORDER_PAYMENT",
+      orderId: order.id,
+      environment: "SANDBOX",
+      expectedAmountCents: order.sellingPriceCents,
+      idempotencyKey: randomUUID(),
+      requestFingerprint: "b".repeat(64),
+    },
+  });
+
+  const reference =
+    `UPA-${randomUUID().replaceAll("-", "")}`;
+
+  const invoiceId = randomUUID();
+  const providerPaymentId = randomUUID();
+
+  const attempt = await tx.paymentAttempt.create({
+    data: {
+      reference,
+      paymentId: payment.id,
+      environment: "SANDBOX",
+      attemptNumber: 1,
+      idempotencyKey: randomUUID(),
+      requestFingerprint: "c".repeat(64),
+      creationStatus: "CREATED",
+      providerInvoiceId: invoiceId,
+      invoiceUrl: "https://nowpayments.io/payment/?iid=123",
+      requestStartedAt: new Date(),
+      invoiceCreatedAt: new Date(),
+      requestSnapshot: {
+        priceAmountCents: 2240,
+        price_currency: "usd",
+        order_id: reference,
+      },
+    },
+  });
+
+  const payload = {
+    payment_id: providerPaymentId,
+    invoice_id: invoiceId,
+    order_id: reference,
+    payment_status: "finished",
+    price_currency: "usd",
+    price_amount: "22.40",
+    pay_currency: "btc",
+    pay_amount: "0.00025",
+    actually_paid: "0.00025",
+    ...options.payload,
+  };
+
+  const provider = await tx.providerPayment.create({
+    data: {
+      attemptId: attempt.id,
+      environment: "SANDBOX",
+      providerPaymentId,
+      providerStatus: "finished",
+      verificationStatus: options.pending ? "PENDING" : "VERIFIED",
+      amountSnapshot: payload,
+      lastVerifiedAt: options.pending ? null : new Date(),
+      completedAt: options.pending ? null : new Date(),
+    },
+  });
+
+  const event = await tx.paymentEvent.create({
+    data: {
+      environment: "SANDBOX",
+      providerPaymentRecordId: provider.id,
+      providerPaymentId,
+      providerInvoiceId: invoiceId,
+      attemptReference: reference,
+      source: "RECONCILIATION",
+      payloadHash: createHash("sha256")
+        .update(JSON.stringify(payload))
+        .digest("hex"),
+      payload,
+      processingStatus: options.pending ? "PENDING" : "PROCESSED",
+      processedAt: options.pending ? null : new Date(),
+    },
+  });
+
+  return { payment, provider, event };
+}
+
+async function succeedPayment(tx, payment, event) {
+  return tx.payment.update({
+    where: { id: payment.id },
+    data: {
+      status: "SUCCEEDED",
+      completedAt: new Date(),
+      settlementEventId: event.id,
+    },
+  });
+}
+
+async function markPaid(tx, order) {
+  return tx.order.update({
+    where: { id: order.id },
+    data: { status: "PAID" },
+  });
+}
+
+test("rejects marking an unpaid order as paid", async () => {
+  await assert.rejects(
+    withDatabase(async (tx) => {
+      const order = await createOrder(tx);
+      await markPaid(tx, order);
+    }),
+    /Paid order requires successful payment evidence/,
+  );
+});
+
+test("rejects marking a test order as paid", async () => {
+  await assert.rejects(
+    withDatabase(async (tx) => {
+      const order = await createOrder(tx, "TEST");
+      await markPaid(tx, order);
+    }),
+    /Only payable orders can become paid/,
+  );
+});
+
+test("allows paid status with matching successful evidence", async () => {
+  await withDatabase(async (tx) => {
+    const order = await createOrder(tx);
+    const { payment, event } =
+      await createEvidence(tx, order);
+
+    await succeedPayment(tx, payment, event);
+
+    const updated = await markPaid(tx, order);
+    await tx.$executeRaw`
+      SET CONSTRAINTS ALL IMMEDIATE
+    `;
+
+    assert.equal(updated.status, "PAID");
+    assert.equal(updated.mode, "PAYABLE");
+  });
+});
+
+test("rejects another customer's settlement evidence", async () => {
+  await assert.rejects(
+    withDatabase(async (tx) => {
+      const order = await createOrder(tx);
+      const otherOrder = await createOrder(tx);
+
+      const first = await createEvidence(tx, order);
+      const second = await createEvidence(tx, otherOrder);
+
+      await succeedPayment(
+        tx,
+        first.payment,
+        second.event,
+      );
+
+      await markPaid(tx, order);
+    }),
+    /Paid order requires successful payment evidence/,
+  );
+});
+
+test("rejects unverified provider payment evidence", async () => {
+  await assert.rejects(
+    withDatabase(async (tx) => {
+      const order = await createOrder(tx);
+
+      const { payment, provider, event } =
+        await createEvidence(tx, order);
+
+      await tx.providerPayment.update({
+        where: { id: provider.id },
+        data: { verificationStatus: "PENDING" },
+      });
+
+      await succeedPayment(tx, payment, event);
+
+      await markPaid(tx, order);
+    }),
+    /Paid order requires successful payment evidence/,
+  );
+});
+
+
+test("rejects a successful payment without a paid order", async () => {
+  await assert.rejects(
+    withDatabase(async (tx) => {
+      const order = await createOrder(tx);
+      const { payment, event } =
+        await createEvidence(tx, order);
+
+      await succeedPayment(tx, payment, event);
+
+      // Force the deferred constraint to run before
+      // our test helper rolls back the transaction.
+      await tx.$executeRaw`
+        SET CONSTRAINTS ALL IMMEDIATE
+      `;
+    }),
+    /Successful payment requires a paid order/,
+  );
+});
+
+test("prevents changing a settled payment", async () => {
+  await assert.rejects(
+    withDatabase(async (tx) => {
+      const order = await createOrder(tx);
+      const { payment, event } =
+        await createEvidence(tx, order);
+
+      await succeedPayment(tx, payment, event);
+      await markPaid(tx, order);
+
+      await tx.payment.update({
+        where: { id: payment.id },
+        data: {
+          settlementEventId: null,
+        },
+      });
+    }),
+    /Settlement identity is immutable/,
+  );
+});
+
+test("prevents reversing a paid order", async () => {
+  await assert.rejects(
+    withDatabase(async (tx) => {
+      const order = await createOrder(tx);
+      const { payment, event } =
+        await createEvidence(tx, order);
+
+      await succeedPayment(tx, payment, event);
+      await markPaid(tx, order);
+
+      await tx.order.update({
+        where: { id: order.id },
+        data: {
+          status: "AWAITING_PAYMENT",
+        },
+      });
+    }),
+    /Paid order status cannot be reversed/,
+  );
+});
+
+test("protects settlement evidence from changes", async () => {
+  await assert.rejects(
+    withDatabase(async (tx) => {
+      const order = await createOrder(tx);
+      const { payment, event } =
+        await createEvidence(tx, order);
+
+      await succeedPayment(tx, payment, event);
+      await markPaid(tx, order);
+
+      await tx.paymentEvent.update({
+        where: { id: event.id },
+        data: {
+          processingStatus: "PENDING",
+        },
+      });
+    }),
+    /Settlement evidence is immutable/,
+  );
+});
+
+test("protects settled provider verification", async () => {
+  await assert.rejects(
+    withDatabase(async (tx) => {
+      const order = await createOrder(tx);
+
+      const { payment, provider, event } =
+        await createEvidence(tx, order);
+
+      await succeedPayment(tx, payment, event);
+      await markPaid(tx, order);
+
+      await tx.providerPayment.update({
+        where: { id: provider.id },
+        data: {
+          verificationStatus: "PENDING",
+        },
+      });
+    }),
+    /Settled provider payment is immutable/,
+  );
+});
+
+// Service-level tests: real database queries, mocked provider HTTP,
+// rollback-only outer transaction (no permanent successful payments).
+async function withServiceFixture(t, run, options = {}) {
+  const settings = {
+    NOWPAYMENTS_ENABLED: "true",
+    NOWPAYMENTS_ENVIRONMENT: options.environment ?? "sandbox",
+    NOWPAYMENTS_SANDBOX_API_KEY: "mock-key",
+    NOWPAYMENTS_PRODUCTION_API_KEY: "mock-production-key",
+    NOWPAYMENTS_REQUEST_TIMEOUT_MS: "10000",
+  };
+  const previous = Object.fromEntries(
+    Object.keys(settings).map((key) => [key, process.env[key]]),
+  );
+  Object.assign(process.env, settings);
+
+  try {
+    await withDatabase(async (tx) => {
+      const order = await createOrder(tx);
+      const { payment, provider, event } = await createEvidence(tx, order, {
+        pending: true,
+        payload: options.savedPayload,
+      });
+
+      let calls = 0;
+      t.mock.method(globalThis, "fetch", async (url, request) => {
+        calls++;
+        assert.equal(
+          String(url),
+          `https://api-sandbox.nowpayments.io/v1/payment/${provider.providerPaymentId}`,
+        );
+        assert.equal(request.method, "GET");
+        return new Response(JSON.stringify({
+          ...event.payload,
+          ...options.livePayload,
+        }), { status: 200 });
+      });
+
+      // The outer transaction is actually Serializable. The wrapper
+      // avoids a nested transaction while exercising the service writes.
+      const database = {
+        paymentEvent: tx.paymentEvent,
+        async $transaction(callback, config) {
+          assert.equal(config.isolationLevel, "Serializable");
+          return callback(tx);
+        },
+      };
+
+      await run({ tx, database, order, payment, provider, event,
+        calls: () => calls });
+    }, { isolationLevel: "Serializable", timeout: 15000 });
+  } finally {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+}
+
+async function assertUnsettled(ctx) {
+  const payment = await ctx.tx.payment.findUniqueOrThrow({
+    where: { id: ctx.payment.id },
+  });
+  const order = await ctx.tx.order.findUniqueOrThrow({
+    where: { id: ctx.order.id },
+  });
+  const provider = await ctx.tx.providerPayment.findUniqueOrThrow({
+    where: { id: ctx.provider.id },
+  });
+  const event = await ctx.tx.paymentEvent.findUniqueOrThrow({
+    where: { id: ctx.event.id },
+  });
+  assert.equal(payment.status, "PENDING");
+  assert.equal(payment.completedAt, null);
+  assert.equal(payment.settlementEventId, null);
+  assert.equal(order.status, "AWAITING_PAYMENT");
+  assert.equal(provider.verificationStatus, "PENDING");
+  assert.equal(provider.completedAt, null);
+  assert.equal(event.processingStatus, "PENDING");
+  assert.equal(event.processedAt, null);
+}
+
+test("settlement service marks a valid payment and order as paid", async (t) => {
+  await withServiceFixture(t, async (ctx) => {
+    const result = await settleSandboxPayment(ctx.database, ctx.event.id);
+    assert.deepEqual(result, {
+      status: "settled", paymentId: ctx.payment.id, orderId: ctx.order.id,
+    });
+    assert.equal(ctx.calls(), 1);
+    await ctx.tx.$executeRaw`SET CONSTRAINTS ALL IMMEDIATE`;
+
+    const payment = await ctx.tx.payment.findUniqueOrThrow({
+      where: { id: ctx.payment.id },
+    });
+    const order = await ctx.tx.order.findUniqueOrThrow({
+      where: { id: ctx.order.id },
+    });
+    const provider = await ctx.tx.providerPayment.findUniqueOrThrow({
+      where: { id: ctx.provider.id },
+    });
+    const event = await ctx.tx.paymentEvent.findUniqueOrThrow({
+      where: { id: ctx.event.id },
+    });
+    assert.equal(payment.status, "SUCCEEDED");
+    assert.equal(payment.settlementEventId, ctx.event.id);
+    assert.ok(payment.completedAt);
+    assert.equal(order.status, "PAID");
+    assert.equal(provider.verificationStatus, "VERIFIED");
+    assert.equal(provider.providerStatus, "finished");
+    assert.equal(event.processingStatus, "PROCESSED");
+    assert.ok(event.processedAt);
+  });
+});
+
+test("settlement service handles repeated submissions", async (t) => {
+  await withServiceFixture(t, async (ctx) => {
+    const first = await settleSandboxPayment(ctx.database, ctx.event.id);
+    const second = await settleSandboxPayment(ctx.database, ctx.event.id);
+    assert.equal(first.status, "settled");
+    assert.deepEqual(second, {
+      status: "already_settled", paymentId: ctx.payment.id, orderId: ctx.order.id,
+    });
+    await ctx.tx.$executeRaw`SET CONSTRAINTS ALL IMMEDIATE`;
+  });
+});
+
+test("settlement service prevents underpayment", async (t) => {
+  await withServiceFixture(t, async (ctx) => {
+    const expected = assessPaymentForSettlement(ctx.event.payload);
+    assert.equal(expected.status, "review_required");
+    const result = await settleSandboxPayment(ctx.database, ctx.event.id);
+    assert.deepEqual(result, expected);
+    await assertUnsettled(ctx);
+  }, { savedPayload: { actually_paid: "0.00020" } });
+});
+
+test("settlement service rejects changed provider evidence", async (t) => {
+  await withServiceFixture(t, async (ctx) => {
+    const result = await settleSandboxPayment(ctx.database, ctx.event.id);
+    assert.deepEqual(result, {
+      status: "review_required", reason: "provider_observation_changed",
+    });
+    await assertUnsettled(ctx);
+  }, { livePayload: { payment_status: "refunded" } });
+});
+
+test("settlement service rejects unconfirmed decimal precision", async (t) => {
+  await withServiceFixture(t, async (ctx) => {
+    const result = await settleSandboxPayment(ctx.database, ctx.event.id);
+    assert.deepEqual(result, {
+      status: "review_required", reason: "amount_precision_unconfirmed",
+    });
+    await assertUnsettled(ctx);
+  }, { savedPayload: { pay_amount: 0.00025, actually_paid: 0.00025 } });
+});
+
+test("settlement service blocks production requests", async (t) => {
+  await withServiceFixture(t, async (ctx) => {
+    await assert.rejects(
+      settleSandboxPayment(ctx.database, ctx.event.id),
+      { code: "configuration" },
+    );
+    assert.equal(ctx.calls(), 0);
+    await assertUnsettled(ctx);
+  }, { environment: "production" });
+});
+
+test("settlement service rejects incorrect payment identifiers", async (t) => {
+  await withServiceFixture(t, async (ctx) => {
+    const result = await settleSandboxPayment(ctx.database, ctx.event.id);
+    assert.deepEqual(result, {
+      status: "review_required", reason: "provider_identity_mismatch",
+    });
+    await assertUnsettled(ctx);
+  }, { livePayload: { payment_id: "incorrect-payment-id" } });
+});
+
+
+test("concurrent settlement commits exactly once", async (t) => {
+  const connectionString =
+    process.env.PAYMENT_TEST_DATABASE_URL;
+
+  assert.ok(connectionString);
+
+  const url = new URL(connectionString);
+
+  assert.equal(url.hostname, "127.0.0.1");
+  assert.equal(url.port, "5433");
+  assert.equal(
+    url.pathname,
+    "/uniproxy_settlement_test",
+  );
+
+  const database = new PrismaClient({
+    adapter: new PrismaPg({ connectionString }),
+  });
+
+  const settings = {
+    NOWPAYMENTS_ENABLED: "true",
+    NOWPAYMENTS_ENVIRONMENT: "sandbox",
+    NOWPAYMENTS_SANDBOX_API_KEY: "mock-key",
+    NOWPAYMENTS_PRODUCTION_API_KEY: "mock-production-key",
+    NOWPAYMENTS_REQUEST_TIMEOUT_MS: "10000",
+  };
+
+  const previous = Object.fromEntries(
+    Object.keys(settings).map(
+      (key) => [key, process.env[key]],
+    ),
+  );
+
+  Object.assign(process.env, settings);
+
+  try {
+    // Commit the initial unpaid order and evidence.
+    const fixture = await database.$transaction(
+      async (tx) => {
+        const order = await createOrder(tx);
+
+        const evidence = await createEvidence(
+          tx,
+          order,
+          { pending: true },
+        );
+
+        return { order, ...evidence };
+      },
+    );
+
+    const { order, payment, provider, event } =
+      fixture;
+
+    // Prevent any real provider requests.
+    t.mock.method(
+      globalThis,
+      "fetch",
+      async (url, request) => {
+        assert.equal(
+          String(url),
+          `https://api-sandbox.nowpayments.io/v1/payment/${provider.providerPaymentId}`,
+        );
+
+        assert.equal(request.method, "GET");
+
+        return new Response(
+          JSON.stringify(event.payload),
+          { status: 200 },
+        );
+      },
+    );
+
+    // Start two independent settlement requests.
+    const results = await Promise.allSettled([
+      settleSandboxPayment(database, event.id),
+      settleSandboxPayment(database, event.id),
+    ]);
+
+    const successful = results.filter(
+      (result) =>
+        result.status === "fulfilled" &&
+        result.value.status === "settled",
+    );
+
+    assert.equal(successful.length, 1);
+
+    for (const result of results) {
+      if (result.status === "rejected") {
+        // PostgreSQL may reject a conflicting
+        // Serializable transaction.
+        assert.equal(result.reason.code, "P2034");
+      } else {
+        assert.ok(
+          ["settled", "already_settled"].includes(
+            result.value.status,
+          ),
+        );
+      }
+    }
+
+    const settledPayment =
+      await database.payment.findUniqueOrThrow({
+        where: { id: payment.id },
+      });
+
+    const paidOrder =
+      await database.order.findUniqueOrThrow({
+        where: { id: order.id },
+      });
+
+    assert.equal(
+      settledPayment.status,
+      "SUCCEEDED",
+    );
+
+    assert.equal(
+      settledPayment.settlementEventId,
+      event.id,
+    );
+
+    assert.equal(paidOrder.status, "PAID");
+
+    // Confirm that retrying cannot settle it again.
+    const retry = await settleSandboxPayment(
+      database,
+      event.id,
+    );
+
+    assert.equal(retry.status, "already_settled");
+
+    const finalPayment =
+      await database.payment.findUniqueOrThrow({
+        where: { id: payment.id },
+      });
+
+    assert.deepEqual(
+      finalPayment.completedAt,
+      settledPayment.completedAt,
+    );
+  } finally {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = value;
+      }
+    }
+
+    await database.$disconnect();
+  }
+});
