@@ -5,18 +5,30 @@ import {
   processSandboxReconciliationBatch,
 } from "../app/lib/payments/reconciliation-worker.server";
 
+import {
+  processSandboxSettlementBatch,
+} from "../app/lib/payments/settlement-worker.server";
+
 async function main() {
   const args = process.argv.slice(2);
   const mode = args[0] ?? "--dry-run";
 
+  const allowedModes = [
+    "--dry-run",
+    "--run-sandbox",
+    "--run-settlement-sandbox",
+  ];
+
   if (
     args.length > 1 ||
-    !["--dry-run", "--run-sandbox"].includes(mode)
+    !allowedModes.includes(mode)
   ) {
     throw new Error("Invalid execution mode");
   }
 
-  if (mode === "--run-sandbox") {
+  // All provider requests require explicit
+  // sandbox configuration.
+  if (mode !== "--dry-run") {
     if (
       process.env.NOWPAYMENTS_ENABLED?.trim() !== "true" ||
       process.env.NOWPAYMENTS_ENVIRONMENT?.trim() !== "sandbox" ||
@@ -29,19 +41,40 @@ async function main() {
   const database = getDatabase();
 
   try {
-    // Dry run: inspect the queue without contacting NOWPayments.
+    // Dry run: database inspection only.
     if (mode === "--dry-run") {
-      const pending = await database.paymentEvent.count({
-        where: {
-          environment: "SANDBOX",
-          source: "IPN",
-          processingStatus: "PENDING",
-        },
+      const pendingCallbacks =
+        await database.paymentEvent.count({
+          where: {
+            environment: "SANDBOX",
+            source: "IPN",
+            processingStatus: "PENDING",
+          },
+        });
+
+      const pendingSettlementEvidence =
+        await database.paymentEvent.count({
+          where: {
+            environment: "SANDBOX",
+            source: "RECONCILIATION",
+            processingStatus: "PENDING",
+            payload: {
+              path: ["payment_status"],
+              equals: "finished",
+            },
+          },
+        });
+
+      console.log("Payment processing dry run");
+
+      console.table({
+        pendingCallbacks,
+        pendingSettlementEvidence,
       });
 
-      console.log("Reconciliation dry run");
-      console.log(`Pending sandbox events: ${pending}`);
-      console.log("No provider requests were made.");
+      console.log(
+        "No provider requests or payment updates were made.",
+      );
 
       return;
     }
@@ -50,29 +83,66 @@ async function main() {
       | { receivedAt: Date; id: string }
       | undefined;
 
+    // Reconciliation mode.
+    if (mode === "--run-sandbox") {
+      const totals = {
+        scanned: 0,
+        recorded: 0,
+        reviewRequired: 0,
+        alreadyProcessed: 0,
+        failed: 0,
+      };
+
+      for (let batch = 0; batch < 5; batch++) {
+        const result =
+          await processSandboxReconciliationBatch(
+            database,
+            { limit: 20, cursor },
+          );
+
+        totals.scanned += result.scanned;
+        totals.recorded += result.recorded;
+        totals.reviewRequired += result.reviewRequired;
+        totals.alreadyProcessed += result.alreadyProcessed;
+        totals.failed += result.failed;
+
+        if (!result.nextCursor) break;
+
+        cursor = result.nextCursor;
+      }
+
+      console.log("Reconciliation summary");
+      console.table(totals);
+
+      if (totals.failed > 0) {
+        process.exitCode = 1;
+      }
+
+      return;
+    }
+
+    // Settlement mode.
     const totals = {
       scanned: 0,
-      recorded: 0,
+      settled: 0,
+      alreadySettled: 0,
       reviewRequired: 0,
-      alreadyProcessed: 0,
+      deferred: 0,
       failed: 0,
     };
 
-    // Process at most five batches per execution.
     for (let batch = 0; batch < 5; batch++) {
       const result =
-        await processSandboxReconciliationBatch(
+        await processSandboxSettlementBatch(
           database,
-          {
-            limit: 20,
-            cursor,
-          },
+          { limit: 20, cursor },
         );
 
       totals.scanned += result.scanned;
-      totals.recorded += result.recorded;
+      totals.settled += result.settled;
+      totals.alreadySettled += result.alreadySettled;
       totals.reviewRequired += result.reviewRequired;
-      totals.alreadyProcessed += result.alreadyProcessed;
+      totals.deferred += result.deferred;
       totals.failed += result.failed;
 
       if (!result.nextCursor) break;
@@ -80,10 +150,10 @@ async function main() {
       cursor = result.nextCursor;
     }
 
-    console.log("Reconciliation summary");
+    console.log("Sandbox settlement summary");
     console.table(totals);
 
-    if (totals.failed > 0) {
+    if (totals.failed > 0 || totals.reviewRequired > 0) {
       process.exitCode = 1;
     }
   } finally {
@@ -93,7 +163,7 @@ async function main() {
 
 main().catch(() => {
   console.error(
-    "Reconciliation execution failed. Check configuration and database availability.",
+    "Payment processing failed. Check execution mode, configuration and database availability.",
   );
 
   process.exitCode = 1;
