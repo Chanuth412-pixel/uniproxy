@@ -10,7 +10,10 @@ type OrderDetails = NonNullable<Awaited<ReturnType<typeof findCustomerOrder>>>;
 const orderDate = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" });
 const quantity = new Intl.NumberFormat("en-US");
 const productNames = { DATACENTER: "Datacenter", IPV6: "IPv6" } as const;
-const pricingSources = { TEMPORARY_CATALOG: "Temporary catalog" } as const;
+const pricingSources = {
+  TEMPORARY_CATALOG: "Temporary catalog",
+  CATPROXIES_LISTED_PRICE: "CatProxies listed price (provisional)",
+} as const;
 
 function OrderDate({ value }: { value: Date }) {
   return <time dateTime={value.toISOString()}>{orderDate.format(value)} UTC</time>;

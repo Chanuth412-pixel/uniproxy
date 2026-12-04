@@ -87,6 +87,7 @@ enum PaymentEventStatus {
 
 enum OrderPricingSource {
   TEMPORARY_CATALOG
+  CATPROXIES_LISTED_PRICE
 }
 
 model User {

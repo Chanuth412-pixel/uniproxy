@@ -46,7 +46,7 @@ async function withDatabase(run, options = {}) {
   }
 }
 
-async function createOrder(tx, mode = "PAYABLE") {
+async function createOrder(tx, mode = "PAYABLE", overrides = {}) {
   const customer = await tx.user.create({
     data: {
       email: `${randomUUID()}@example.test`,
@@ -78,6 +78,7 @@ async function createOrder(tx, mode = "PAYABLE") {
         mode === "TEST" ? null : "SANDBOX",
       idempotencyKey: randomUUID(),
       requestFingerprint: "a".repeat(64),
+      ...overrides,
     },
   });
 }
@@ -700,4 +701,67 @@ test("concurrent settlement commits exactly once", async (t) => {
 
     await database.$disconnect();
   }
+});
+test("supplier pricing accepts a sandbox payable order", async () => {
+  await withDatabase(async (tx) => {
+    const order = await createOrder(tx, "PAYABLE", {
+      pricingSource: "CATPROXIES_LISTED_PRICE",
+      supplierPackageId: "mock-supplier-package",
+    });
+
+    assert.equal(order.mode, "PAYABLE");
+    assert.equal(order.status, "AWAITING_PAYMENT");
+    assert.equal(order.paymentEnvironment, "SANDBOX");
+    assert.equal(order.pricingSource, "CATPROXIES_LISTED_PRICE");
+    assert.equal(order.supplierPackageId, "mock-supplier-package");
+  });
+});
+
+test("supplier pricing rejects a missing package ID", async () => {
+  await assert.rejects(
+    withDatabase(async (tx) => {
+      await createOrder(tx, "PAYABLE", {
+        pricingSource: "CATPROXIES_LISTED_PRICE",
+        supplierPackageId: null,
+      });
+    }),
+    /Order_supplier_pricing_check/,
+  );
+});
+
+test("supplier pricing rejects a blank package ID", async () => {
+  await assert.rejects(
+    withDatabase(async (tx) => {
+      await createOrder(tx, "PAYABLE", {
+        pricingSource: "CATPROXIES_LISTED_PRICE",
+        supplierPackageId: "   ",
+      });
+    }),
+    /Order_supplier_pricing_check/,
+  );
+});
+
+test("supplier pricing rejects test orders", async () => {
+  await assert.rejects(
+    withDatabase(async (tx) => {
+      await createOrder(tx, "TEST", {
+        pricingSource: "CATPROXIES_LISTED_PRICE",
+        supplierPackageId: "mock-supplier-package",
+      });
+    }),
+    /Order_supplier_pricing_check/,
+  );
+});
+
+test("supplier pricing rejects production orders", async () => {
+  await assert.rejects(
+    withDatabase(async (tx) => {
+      await createOrder(tx, "PAYABLE", {
+        pricingSource: "CATPROXIES_LISTED_PRICE",
+        supplierPackageId: "mock-supplier-package",
+        paymentEnvironment: "PRODUCTION",
+      });
+    }),
+    /Order_supplier_pricing_check/,
+  );
 });
