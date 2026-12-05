@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { createDatabaseClient } from "../../../prisma/client";
 import { isOrderUuid, type TestOrder } from "./order-request";
+import type { PayableOrder } from "./payable-order-request.server";
 
 type Database = Pick<ReturnType<typeof createDatabaseClient>, "order">;
 type OrderSubmission = { idempotencyKey: string; requestFingerprint: string };
@@ -18,18 +19,36 @@ function orderReadFailed(): never {
   throw new Error("Orders are temporarily unavailable. Try again shortly.");
 }
 
-export async function findOrderSubmission(database: Database, customerId: string, submission: OrderSubmission): Promise<OrderReceipt | null> {
+export async function findOrderSubmission(
+  database: Database, customerId: string, submission: OrderSubmission, payableOrder?: PayableOrder,
+): Promise<OrderReceipt | null> {
   const prior = await database.order.findUnique({
     where: { customerId_idempotencyKey: { customerId, idempotencyKey: submission.idempotencyKey } },
-    select: { id: true, requestFingerprint: true },
+    select: {
+      id: true, requestFingerprint: true, mode: true, supplierPackageId: true, paymentEnvironment: true,
+      catalogBasePriceCents: true, markupPercent: true, sellingPriceCents: true, currency: true, pricingSource: true,
+    },
   });
   if (!prior) return null;
-  return prior.requestFingerprint === submission.requestFingerprint
-    ? { id: prior.id }
-    : { error: "This checkout has already been submitted with different options. Reopen the checkout preview to place another test order." };
+
+  const matchesOrder = payableOrder
+    ? prior.mode === payableOrder.mode
+      && prior.supplierPackageId === payableOrder.supplierPackageId
+      && prior.paymentEnvironment === payableOrder.paymentEnvironment
+      && prior.catalogBasePriceCents === payableOrder.catalogBasePriceCents
+      && prior.markupPercent.equals(payableOrder.markupPercent)
+      && prior.sellingPriceCents === payableOrder.sellingPriceCents
+      && prior.currency === payableOrder.currency
+      && prior.pricingSource === payableOrder.pricingSource
+    : prior.mode === "TEST";
+  if (matchesOrder && prior.requestFingerprint === submission.requestFingerprint) return { id: prior.id };
+
+  return { error: payableOrder
+    ? "This checkout has already been submitted with different order details. Reopen the checkout preview to place another order."
+    : "This checkout has already been submitted with different options. Reopen the checkout preview to place another test order." };
 }
 
-export async function saveTestOrder(database: Database, customerId: string, submission: OrderSubmission, order: TestOrder): Promise<OrderReceipt> {
+async function saveOrder(database: Database, customerId: string, submission: OrderSubmission, order: TestOrder | PayableOrder): Promise<OrderReceipt> {
   const id = randomUUID();
   // PostgreSQL waits on a concurrent insert for the same customer and key.
   const { count } = await database.order.createMany({
@@ -41,9 +60,17 @@ export async function saveTestOrder(database: Database, customerId: string, subm
   });
   if (count === 1) return { id };
 
-  const result = await findOrderSubmission(database, customerId, submission);
+  const result = await findOrderSubmission(database, customerId, submission, order.status === "TEST" ? undefined : order);
   if (!result) throw new Error("Order insert did not produce a receipt.");
   return result;
+}
+
+export function saveTestOrder(database: Database, customerId: string, submission: OrderSubmission, order: TestOrder) {
+  return saveOrder(database, customerId, submission, order);
+}
+
+export function savePayableOrder(database: Database, customerId: string, submission: OrderSubmission, order: PayableOrder) {
+  return saveOrder(database, customerId, submission, order);
 }
 
 export function listCustomerOrders(database: Database, customerId: string, limit?: number) {

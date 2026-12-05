@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { createRequire } from "node:module";
 import test from "node:test";
 import { PrismaPg } from "@prisma/adapter-pg";
 import * as prismaModule from "../app/generated/prisma/client.ts";
 import * as orderStoreModule from "../app/lib/orders/order-store.ts";
 
 const { PrismaClient } = prismaModule.default ?? prismaModule;
-const { findCustomerOrder, findOrderSubmission, listCustomerOrderPage, listCustomerOrders, saveTestOrder } = orderStoreModule.default ?? orderStoreModule;
+const { findCustomerOrder, findOrderSubmission, listCustomerOrderPage, listCustomerOrders, savePayableOrder, saveTestOrder } = orderStoreModule.default ?? orderStoreModule;
 
 const order = {
   productType: "IPV6",
@@ -25,6 +26,28 @@ const order = {
   status: "TEST",
   pricingSource: "TEMPORARY_CATALOG",
 };
+
+const loadModule = createRequire(import.meta.url);
+delete process.env.PROXY_MARKUP_PERCENT;
+const { mapCatProxiesCatalog } = loadModule("../app/lib/supplier/catalog-mapping.server.ts");
+const { validatePayableOrderRequest } = loadModule("../app/lib/orders/payable-order-request.server.ts");
+
+function payableFixture(idempotencyKey, {
+  supplierPackageId = "supplier-ipv6-traffic-package", price = 20, quoted = 2240,
+  bandwidth = order.bandwidthGb, claimedCustomerId,
+} = {}) {
+  const catalog = mapCatProxiesCatalog([{
+    id: supplierPackageId, title: "Supplier IPv6 Bandwidth", proxyType: "Ipv6p",
+    bandwidth, ips: null, speed: null, days: order.durationDays, price, hidden: false,
+  }], "listed-price-provisional");
+  const form = new FormData();
+  form.set("idempotencyKey", idempotencyKey);
+  form.set("selection", `product=ipv6&plan=traffic&offer=${bandwidth}&quoted=${quoted}`);
+  if (claimedCustomerId) form.set("customerId", claimedCustomerId);
+  const validated = validatePayableOrderRequest(form, catalog);
+  assert.ok(validated.order, validated.error);
+  return validated;
+}
 
 async function withOrderCustomers(run) {
   const connectionString = process.env.ORDER_TEST_DATABASE_URL;
@@ -100,6 +123,82 @@ test("PostgreSQL enforces customer-scoped idempotency and order access", async (
     assert.match(results.find(({ error }) => error)?.error, /already been submitted/);
     assert.equal(await db.order.count({ where: { customerId: customerA, idempotencyKey: concurrentKey } }), 1);
     assert.deepEqual(await Promise.all(competing.map((attempt) => findOrderSubmission(db, customerA, attempt))), results);
+  });
+});
+
+test("sandbox payable orders preserve the validated snapshot and deduplicate per customer", async () => {
+  await withOrderCustomers(async (db, customerA, customerB) => {
+    const { request, order: payable } = payableFixture(randomUUID(), { claimedCustomerId: customerB });
+    const [first, retry] = await Promise.all([
+      savePayableOrder(db, customerA, request, payable),
+      savePayableOrder(db, customerA, request, payable),
+    ]);
+    assert.ok(first.id);
+    assert.deepEqual(retry, first);
+    assert.equal(await db.order.count({ where: { customerId: customerA } }), 1);
+
+    const stored = await db.order.findUniqueOrThrow({ where: { id: first.id }, include: { payment: true } });
+    assert.equal(stored.customerId, customerA);
+    assert.equal(stored.idempotencyKey, request.idempotencyKey);
+    assert.equal(stored.requestFingerprint, request.requestFingerprint);
+    assert.equal(stored.supplierOrderId, null);
+    assert.equal(stored.payment, null);
+    for (const [field, value] of Object.entries(payable)) {
+      assert.deepEqual(field === "markupPercent" ? stored[field].toString() : stored[field], value, field);
+    }
+
+    const other = await savePayableOrder(db, customerB, request, payable);
+    assert.ok(other.id);
+    assert.notEqual(other.id, first.id);
+    assert.equal(await findCustomerOrder(db, customerA, other.id), null);
+    assert.equal(await findCustomerOrder(db, customerB, first.id), null);
+  });
+});
+
+test("sandbox payable retries reject changed options, prices, suppliers and order modes", async () => {
+  await withOrderCustomers(async (db, customerA) => {
+    const key = randomUUID();
+    const first = payableFixture(key);
+    const receipt = await savePayableOrder(db, customerA, first.request, first.order);
+    assert.ok(receipt.id);
+    const where = { id: receipt.id };
+    const stored = await db.order.findUniqueOrThrow({ where });
+
+    for (const overrides of [
+      { price: 25, quoted: 2800 },
+      { supplierPackageId: "replacement-ipv6-package" },
+      { bandwidth: 200 },
+    ]) {
+      const retry = payableFixture(key, overrides);
+      assert.match((await savePayableOrder(db, customerA, retry.request, retry.order)).error, /already been submitted/);
+    }
+    assert.match((await findOrderSubmission(db, customerA, first.request)).error, /already been submitted/);
+    assert.match((await saveTestOrder(db, customerA, first.request, order)).error, /already been submitted/);
+    assert.deepEqual(await db.order.findUniqueOrThrow({ where }), stored);
+
+    const second = payableFixture(randomUUID());
+    const testReceipt = await saveTestOrder(db, customerA, second.request, order);
+    assert.ok(testReceipt.id);
+    const testWhere = { id: testReceipt.id };
+    const testOrder = await db.order.findUniqueOrThrow({ where: testWhere });
+    assert.match((await savePayableOrder(db, customerA, second.request, second.order)).error, /already been submitted/);
+    assert.deepEqual(await db.order.findUniqueOrThrow({ where: testWhere }), testOrder);
+    assert.equal(await db.order.count({ where: { customerId: customerA } }), 2);
+  });
+});
+
+test("sandbox payable concurrent submissions with different prices leave one winning snapshot", async () => {
+  await withOrderCustomers(async (db, customerA) => {
+    const idempotencyKey = randomUUID();
+    const attempts = [payableFixture(idempotencyKey), payableFixture(idempotencyKey, { price: 25, quoted: 2800 })];
+    const results = await Promise.all(attempts.map(({ request, order }) => savePayableOrder(db, customerA, request, order)));
+    assert.equal(results.filter(({ id }) => id).length, 1);
+    assert.match(results.find(({ error }) => error)?.error, /already been submitted/);
+    const winner = results.findIndex(({ id }) => id);
+    const stored = await db.order.findUniqueOrThrow({ where: { customerId_idempotencyKey: { customerId: customerA, idempotencyKey } } });
+    assert.equal(stored.id, results[winner].id);
+    assert.equal(stored.catalogBasePriceCents, attempts[winner].order.catalogBasePriceCents);
+    assert.equal(stored.sellingPriceCents, attempts[winner].order.sellingPriceCents);
   });
 });
 
