@@ -201,6 +201,28 @@ export async function listCustomerPayments(database: PrismaClient, customer: Cus
     orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 50 });
 }
 
+export async function listCustomerSandboxOrderPayments(database: PrismaClient, customer: Customer) {
+  validateCustomer(customer);
+  return database.payment.findMany({
+    where: {
+      customerId: customer.id,
+      customer: { role: "CUSTOMER" },
+      environment: "SANDBOX",
+      purpose: "ORDER_PAYMENT",
+      order: { customerId: customer.id, paymentEnvironment: "SANDBOX" },
+    },
+    select: {
+      id: true, expectedAmountCents: true, currency: true, status: true, createdAt: true,
+      order: { select: { reference: true, status: true } },
+      attempts: {
+        orderBy: { attemptNumber: "desc" }, take: 1,
+        select: { creationStatus: true, providerInvoiceId: true, invoiceUrl: true },
+      },
+    },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 50,
+  });
+}
+
 // Call only after a server-side provider lookup or verified event correlation.
 // Existing records are returned unchanged so an old observation cannot regress their status.
 export async function recordProviderPayment(database: PrismaClient, attemptId: string, environment: PaymentEnvironment,

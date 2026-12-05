@@ -2,9 +2,11 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 import test from "node:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 
 const loadModule = createRequire(import.meta.url);
-const { createPaymentWithAttempt, transitionInvoiceAttempt, recordVerifiedPaymentIpn, findCustomerPayment } =
+const { createPaymentWithAttempt, transitionInvoiceAttempt, recordVerifiedPaymentIpn, findCustomerPayment, listCustomerSandboxOrderPayments } =
   loadModule("../app/lib/payments/payment-store.server.ts");
 const customer = { id: randomUUID(), role: "CUSTOMER" };
 const input = { environment: "SANDBOX", purpose: "WALLET_DEPOSIT", expectedAmountCents: 2240, idempotencyKey: randomUUID() };
@@ -50,4 +52,76 @@ test("customer reads bind both the owner and environment", async () => {
   } } };
   assert.equal(await findCustomerPayment(database, customer, "PRODUCTION", id), null);
   assert.equal(await findCustomerPayment(unusedDatabase, customer, "SANDBOX", "bad-id"), null);
+});
+
+test("sandbox history selects owned order payments and their latest invoice only", async (t) => {
+  const findMany = t.mock.fn(async () => []);
+  const database = { payment: { findMany } };
+  await assert.rejects(listCustomerSandboxOrderPayments(database, { ...customer, role: "ADMIN" }), { code: "forbidden" });
+  assert.equal(findMany.mock.callCount(), 0);
+
+  await listCustomerSandboxOrderPayments(database, customer);
+  const [query] = findMany.mock.calls[0].arguments;
+  assert.deepEqual(query.where, {
+    customerId: customer.id, customer: { role: "CUSTOMER" }, environment: "SANDBOX", purpose: "ORDER_PAYMENT",
+    order: { customerId: customer.id, paymentEnvironment: "SANDBOX" },
+  });
+  assert.deepEqual(query.select.order, { select: { reference: true, status: true } });
+  assert.deepEqual(query.select.attempts, {
+    orderBy: { attemptNumber: "desc" }, take: 1,
+    select: { creationStatus: true, providerInvoiceId: true, invoiceUrl: true },
+  });
+});
+
+test("sandbox history renders persisted fields and only links to eligible invoices", (t) => {
+  const { PaymentTable } = loadModule("../app/components/dashboard/payment-table.tsx");
+  const settings = {
+    UNIPROXY_SANDBOX_CHECKOUT_ENABLED: "true", NOWPAYMENTS_ENABLED: "true", NOWPAYMENTS_ENVIRONMENT: "sandbox",
+    NOWPAYMENTS_SANDBOX_API_KEY: "mock-key", NOWPAYMENTS_REQUEST_TIMEOUT_MS: "1000",
+  };
+  for (const [key, value] of Object.entries(settings)) {
+    const previous = process.env[key];
+    process.env[key] = value;
+    t.after(() => {
+      if (previous === undefined) delete process.env[key];
+      else process.env[key] = previous;
+    });
+  }
+
+  const attempt = {
+    creationStatus: "CREATED", providerInvoiceId: "invoice-id", invoiceUrl: "https://nowpayments.io/payment/?iid=invoice-id",
+  };
+  const payment = {
+    id: randomUUID(), order: { reference: "UP-EXAMPLE", status: "AWAITING_PAYMENT" }, status: "PENDING",
+    expectedAmountCents: 2240, currency: "USD", createdAt: new Date("2026-12-05T09:30:00.000Z"), attempts: [attempt],
+  };
+  const render = (overrides = {}) => renderToStaticMarkup(createElement(PaymentTable, { payments: [{ ...payment, ...overrides }] }));
+  const active = render();
+  assert.match(active, /Sandbox payment history/);
+  assert.match(active, /UP-EXAMPLE/);
+  assert.match(active, /\$22\.40 USD/);
+  assert.match(active, />Pending</);
+  assert.match(active, />Created<\/td>/);
+  assert.match(active, /<time dateTime="2026-12-05T09:30:00.000Z">/i);
+  assert.ok(active.includes(`href="${attempt.invoiceUrl}"`));
+
+  for (const overrides of [
+    { status: "SUCCEEDED" }, { status: "REVIEW_REQUIRED" }, { order: { ...payment.order, status: "PAID" } },
+    { attempts: [] }, { attempts: [{ ...attempt, creationStatus: "UNKNOWN" }] },
+    { attempts: [{ ...attempt, providerInvoiceId: null }] },
+    { attempts: [{ ...attempt, invoiceUrl: "https://nowpayments.io.example.test/invoice" }] },
+  ]) {
+    assert.doesNotMatch(render(overrides), /Resume payment|https:\/\//);
+  }
+  assert.match(render({ attempts: [] }), /No invoice/);
+
+  for (const [key, value] of Object.entries({
+    UNIPROXY_SANDBOX_CHECKOUT_ENABLED: "false", NOWPAYMENTS_ENABLED: "false", NOWPAYMENTS_ENVIRONMENT: "production",
+  })) {
+    process.env[key] = value;
+    const disabled = render();
+    assert.match(disabled, /UP-EXAMPLE/);
+    assert.doesNotMatch(disabled, /Resume payment|https:\/\//);
+    process.env[key] = settings[key];
+  }
 });
