@@ -101,6 +101,14 @@ function requestConfiguration(): RequestConfiguration {
   return { environment, apiKey, timeoutMs };
 }
 
+export function isNowPaymentsSandboxConfigured(): boolean {
+  try {
+    return requestConfiguration().environment === "sandbox";
+  } catch {
+    return false;
+  }
+}
+
 function httpError(status: number): NowPaymentsError {
   if (status === 401 || status === 403) return new NowPaymentsError("authentication", status);
   if (status === 429) return new NowPaymentsError("rate_limit", status);
