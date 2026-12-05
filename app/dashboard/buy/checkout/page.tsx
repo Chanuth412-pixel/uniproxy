@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { CheckoutQuote } from "../../../components/catalog/checkout-quote";
 import { DashboardContent, DashboardEmptyState, DashboardHeading } from "../../../components/dashboard/dashboard-page";
 import { dashboardLinks } from "../../../components/dashboard/navigation";
+import { SandboxPaymentForm } from "../../../components/dashboard/sandbox-payment-form";
 import { TestOrderForm, TestOrderSubmit } from "../../../components/dashboard/test-order-form";
 import { ButtonLink } from "../../../components/ui";
 import { getCheckoutContext } from "../../../lib/catalog/checkout-context.server";
@@ -10,6 +11,9 @@ import { getCheckoutCatalog, getStorefrontDatacenterLocations } from "../../../l
 import { toCheckoutQuery, type CheckoutParameters } from "../../../lib/catalog/checkout-link";
 import { checkDatacenterAvailability } from "../../../lib/orders/datacenter-availability.actions";
 import { createTestOrder } from "../../../lib/orders/actions";
+import { startSandboxCheckout } from "../../../lib/orders/sandbox-checkout.actions";
+import { isSandboxCheckoutEnabled } from "../../../lib/orders/sandbox-checkout.server";
+import { isNowPaymentsSandboxConfigured } from "../../../lib/payments/nowpayments.server";
 
 export const metadata: Metadata = { title: "Checkout Preview" };
 
@@ -52,22 +56,30 @@ async function DashboardCheckoutSelection({ searchParams, customerId }: Checkout
   const canCreate = customerId !== null && catalog.source === "temporary" && hasDatacenterStock;
   const cannotCreateForStock = customerId !== null && catalog.source === "temporary"
     && context.id === "datacenter" && !hasDatacenterStock;
+  const sandboxCustomerId = context.id === "ipv6" && catalog.source === "catproxies" && catalog.freshness === "fresh"
+    && isSandboxCheckoutEnabled() && isNowPaymentsSandboxConfigured() ? customerId : null;
+  const description = sandboxCustomerId
+    ? "Try payment with a NOWPayments sandbox invoice. Sandbox orders are never fulfilled."
+    : catalog.source === "catproxies"
+      ? "Live supplier catalog preview using provisional listed-price pricing. This is not a test order and cannot be purchased or fulfilled."
+      : "Temporary catalog estimate. Test orders are for verification only and will never be charged or fulfilled.";
   const quote = (
     <CheckoutQuote context={context} forOrder={canCreate}
       allocationLocations={stock?.locations}
       availabilityAction={catalog.source === "catproxies" && !context.quoteNeedsConfirmation ? checkDatacenterAvailability : undefined}
       availabilityIdempotencyKey={catalog.source === "catproxies" && context.id === "datacenter" && !context.quoteNeedsConfirmation ? randomUUID() : undefined}
       reconfirmHref={`${buy}/checkout?${selection}`}
-      description={catalog.source === "catproxies"
-        ? "Live supplier catalog preview using provisional listed-price pricing. This is not a test order and cannot be purchased or fulfilled."
-        : "Temporary catalog estimate. Test orders are for verification only and will never be charged or fulfilled."}>
-      {canCreate
-        ? <TestOrderSubmit />
-        : cannotCreateForStock
-          ? <p className="checkout-account-link" role="status">Current Datacenter country stock is unavailable or insufficient. A test order cannot be created until stock can be validated.</p>
-        : catalog.source === "catproxies"
-          ? <p className="checkout-account-link" role="status">Live catalog previews cannot create test orders. Existing test orders remain separate and temporary-catalog only.</p>
-          : null}
+      description={description}>
+      {sandboxCustomerId
+        ? <SandboxPaymentForm key={`${sandboxCustomerId}:${selection}`} selection={selection} idempotencyKey={randomUUID()}
+          checkoutAction={startSandboxCheckout.bind(null, sandboxCustomerId)} />
+        : canCreate
+          ? <TestOrderSubmit />
+          : cannotCreateForStock
+            ? <p className="checkout-account-link" role="status">Current Datacenter country stock is unavailable or insufficient. A test order cannot be created until stock can be validated.</p>
+            : catalog.source === "catproxies"
+              ? <p className="checkout-account-link" role="status">Live catalog previews cannot create test orders. Existing test orders remain separate and temporary-catalog only.</p>
+              : null}
       <ButtonLink href={`${buy}?${selection}#${context.id}`} variant="secondary">Change selection</ButtonLink>
     </CheckoutQuote>
   );

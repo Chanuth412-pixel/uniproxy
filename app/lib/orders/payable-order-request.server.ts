@@ -87,6 +87,7 @@ export function validatePayableOrderRequest(
   ) {
     return {
       error: "The quoted price has changed. Reopen checkout and confirm the current total.",
+      priceChanged: true,
     };
   }
 

@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 import test from "node:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 
 const loadModule = createRequire(import.meta.url);
 delete process.env.PROXY_MARKUP_PERCENT;
@@ -186,4 +188,91 @@ test("rejected invoices and completed payments do not trigger a replacement invo
   payment.status = "SUCCEEDED";
   assert.equal((await submit()).status, "not_payable");
   assert.equal(fetch.mock.callCount(), 0);
+});
+
+function loadCheckoutAction(t, submit) {
+  const service = loadModule.resolve("../app/lib/orders/sandbox-checkout.server.ts");
+  const action = loadModule.resolve("../app/lib/orders/sandbox-checkout.actions.ts");
+  const original = loadModule.cache[service];
+  loadModule.cache[service] = { ...original, exports: { ...original.exports, createSandboxCheckout: submit } };
+  t.after(() => {
+    loadModule.cache[service] = original;
+    delete loadModule.cache[action];
+  });
+  return loadModule(action).startSandboxCheckout;
+}
+
+function redirectsTo(url) {
+  return (error) => error.digest?.startsWith("NEXT_REDIRECT;") && error.digest.split(";")[2] === url;
+}
+
+test("the checkout action checks the flag and rejects a switched account before loading the catalog", async (t) => {
+  const { customer, state, dependencies, form } = setup(t);
+  const action = loadCheckoutAction(t, (data, _, checkout) => createSandboxCheckout(data, dependencies, checkout));
+  const submit = () => action(customer.id, { error: "" }, form);
+
+  process.env[flag] = "false";
+  assert.match((await submit()).error, /disabled/i);
+  process.env[flag] = "true";
+  state.customer = { id: randomUUID(), role: "CUSTOMER" };
+  assert.match((await submit()).error, /account changed/i);
+  assert.equal(dependencies.getCheckoutCatalog.mock.callCount(), 0);
+});
+
+test("the checkout action sends a stale quote back for confirmation before writing", async (t) => {
+  const { customer, dependencies, fetch, form } = setup(t);
+  const action = loadCheckoutAction(t, (data, _, checkout) => createSandboxCheckout(data, dependencies, checkout));
+  form.set("selection", "product=ipv6&plan=traffic&offer=100&quoted=2239");
+
+  await assert.rejects(action(customer.id, { error: "" }, form),
+    redirectsTo("/dashboard/buy/checkout?product=ipv6&plan=traffic&offer=100"));
+  assert.equal(dependencies.getDatabase.mock.callCount(), 0);
+  assert.equal(fetch.mock.callCount(), 0);
+});
+
+test("the checkout action reports a recoverable error and redirects retries to the same invoice", async (t) => {
+  const { customer, state, dependencies, fetch, form } = setup(t);
+  const action = loadCheckoutAction(t, (data, _, checkout) => createSandboxCheckout(data, dependencies, checkout));
+  const submit = (previousState = { error: "" }) => action(customer.id, previousState, form);
+
+  state.failPayment = true;
+  const failed = await submit();
+  assert.match(failed.error, /retry/i);
+  state.failPayment = false;
+  await assert.rejects(submit(failed), redirectsTo(invoiceUrl));
+  await assert.rejects(submit(), redirectsTo(invoiceUrl));
+  assert.equal(fetch.mock.callCount(), 1);
+});
+
+test("the checkout action refuses unsafe invoice redirects", async (t) => {
+  let url;
+  const action = loadCheckoutAction(t, async () => ({ status: "created", invoiceUrl: url }));
+  for (url of ["javascript:alert(1)", "http://nowpayments.io/", "https://nowpayments.io.example.test/",
+    "https://user@nowpayments.io/", "https://nowpayments.io:444/"]) {
+    assert.match((await action(randomUUID(), { error: "" }, new FormData())).error, /link is unavailable/i);
+  }
+});
+
+test("the checkout quote only shows the payment form after price confirmation", () => {
+  const { CheckoutQuote } = loadModule("../app/components/catalog/checkout-quote.tsx");
+  const { SandboxPaymentForm } = loadModule("../app/components/dashboard/sandbox-payment-form.tsx");
+  const { getCheckoutContext } = loadModule("../app/lib/catalog/checkout-context.server.ts");
+  const query = new URLSearchParams("product=ipv6&plan=traffic&offer=100");
+  const key = randomUUID();
+  const render = () => {
+    const context = getCheckoutContext(query, catalog, "catproxies");
+    return renderToStaticMarkup(createElement(CheckoutQuote, {
+      context, description: "Sandbox checkout", reconfirmHref: `/dashboard/buy/checkout?${context.query}`,
+    }, createElement(SandboxPaymentForm, {
+      selection: context.query.toString(), idempotencyKey: key, checkoutAction: async () => ({ error: "" }),
+    })));
+  };
+
+  const unconfirmed = render();
+  assert.match(unconfirmed, /Confirm current price/);
+  assert.doesNotMatch(unconfirmed, /Pay in sandbox/);
+  query.set("quoted", "2240");
+  const confirmed = render();
+  assert.match(confirmed, /Pay in sandbox/);
+  assert.match(confirmed, new RegExp(`name="idempotencyKey" value="${key}"`));
 });

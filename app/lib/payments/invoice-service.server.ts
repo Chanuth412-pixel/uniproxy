@@ -39,7 +39,7 @@ type InvoiceResult =
 const uuidPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-function isTrustedInvoiceUrl(value: string): boolean {
+export function getTrustedInvoiceUrl(value: string): string | null {
   try {
     const url = new URL(value);
 
@@ -52,9 +52,9 @@ function isTrustedInvoiceUrl(value: string): boolean {
         url.hostname === "nowpayments.io" ||
         url.hostname.endsWith(".nowpayments.io")
       )
-    );
+    ) ? url.href : null;
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -66,7 +66,7 @@ function existingResult(
       if (
         !attempt.providerInvoiceId ||
         !attempt.invoiceUrl ||
-        !isTrustedInvoiceUrl(attempt.invoiceUrl)
+        !getTrustedInvoiceUrl(attempt.invoiceUrl)
       ) {
         return { status: "unknown" };
       }
@@ -274,7 +274,7 @@ export async function createPaymentInvoice(
       "sandbox",
     );
 
-    if (!isTrustedInvoiceUrl(invoice.invoice_url)) {
+    if (!getTrustedInvoiceUrl(invoice.invoice_url)) {
       throw new NowPaymentsError("invalid_response");
     }
 

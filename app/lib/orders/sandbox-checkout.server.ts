@@ -18,13 +18,19 @@ type SandboxCheckoutResult =
     status: "disabled" | "forbidden" | "catalog_unavailable" | "invalid_checkout" | "conflict" | "unavailable";
     error: string;
     orderId?: string;
+    priceChanged?: true;
   };
+
+export function isSandboxCheckoutEnabled(): boolean {
+  return process.env.UNIPROXY_SANDBOX_CHECKOUT_ENABLED?.trim() === "true";
+}
 
 export async function createSandboxCheckout(
   form: FormData,
   dependencies = checkoutDependencies,
+  checkout?: { customerId: string },
 ): Promise<SandboxCheckoutResult> {
-  if (process.env.UNIPROXY_SANDBOX_CHECKOUT_ENABLED?.trim() !== "true") {
+  if (!isSandboxCheckoutEnabled()) {
     return { status: "disabled", error: "Sandbox checkout is disabled." };
   }
 
@@ -35,6 +41,9 @@ export async function createSandboxCheckout(
     if (customer?.role !== "CUSTOMER" || !isOrderUuid(customer.id)) {
       return { status: "forbidden", error: "Only signed-in customers can use sandbox checkout." };
     }
+    if (checkout && customer.id !== checkout.customerId) {
+      return { status: "forbidden", error: "Your account changed. Reopen the checkout preview to pay." };
+    }
     if (!isNowPaymentsSandboxConfigured()) {
       return { status: "unavailable", error: "Sandbox payments are unavailable." };
     }
@@ -44,7 +53,13 @@ export async function createSandboxCheckout(
       return { status: "catalog_unavailable", error: "A fresh supplier catalog is unavailable. Refresh checkout and try again." };
     }
     const validated = validatePayableOrderRequest(form, current.catalog);
-    if ("error" in validated) return { status: "invalid_checkout", error: validated.error };
+    if ("error" in validated) {
+      return {
+        status: "invalid_checkout",
+        error: typeof validated.error === "string" ? validated.error : "This checkout could not be validated.",
+        ...("priceChanged" in validated && validated.priceChanged === true && { priceChanged: true as const }),
+      };
+    }
 
     const database = dependencies.getDatabase();
     const receipt = await dependencies.savePayableOrder(database, customer.id, validated.request, validated.order);
