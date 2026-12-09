@@ -70,7 +70,7 @@ export function validateOrderSelection<Source extends CatalogPricingSource>(requ
   const selection = product && resolveCheckoutSelection(product, request.selection);
   if (!selection) return { error: "This package or its add-ons are unavailable. Return to Purchase Plans to choose another package." };
 
-  const { variant, offer } = selection;
+  const { variant, offer, quote } = selection;
   const pricing = catalog.getOrderCatalogPricing(request.product, variant.id, offer.id);
   const datacenter = request.product === "datacenter";
   const durationDays = variant.fixedTermDays ?? Number(offer.choices.duration);
@@ -87,14 +87,6 @@ export function validateOrderSelection<Source extends CatalogPricingSource>(requ
     return { error: `Allocate exactly ${ipQuantity.toLocaleString("en-US")} IPs across the listed countries.` };
   }
 
-  return { selection, pricing, durationDays, bandwidthGb, ipQuantity };
-}
-
-export function validateOrderRequest(request: OrderRequest, catalog: Catalog) {
-  const validated = validateOrderSelection(request, catalog);
-  if (!validated.selection) return { error: validated.error };
-  const { selection: { variant, offer, quote }, pricing, durationDays, bandwidthGb, ipQuantity } = validated;
-  const datacenter = request.product === "datacenter";
   const options = variant.groups.map((group) => ({
     id: group.id, label: group.label, selection: optionLabel(group, offer), value: offer.choices[group.id],
   }));
@@ -116,9 +108,15 @@ export function validateOrderRequest(request: OrderRequest, catalog: Catalog) {
     markupPercent: pricing.markupPercent,
     sellingPriceCents: quote.totalCents,
     currency: "USD",
-    status: "TEST",
     pricingSource: pricing.pricingSource,
   } as const;
+  return { selection, pricing, order };
+}
+
+export function validateOrderRequest(request: OrderRequest, catalog: Catalog) {
+  const validated = validateOrderSelection(request, catalog);
+  if (!validated.selection) return { error: validated.error };
+  const order = { ...validated.order, status: "TEST" } as const;
 
   if (request.selection.has("quoted") && request.selection.get("quoted") !== String(order.sellingPriceCents)) {
     return { error: "The quoted price has changed. Reopen checkout and confirm the current total." };

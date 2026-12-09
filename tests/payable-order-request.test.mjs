@@ -236,15 +236,54 @@ test("rejects hidden, unknown and incorrectly scoped supplier packages", () => {
   }
 });
 
-test("rejects Datacenter payable orders during the IPv6 phase", () => {
-  const result = validatePayableOrderRequest(
-    makeForm(
-      "product=datacenter&plan=datacenter&offer=30.1000.1000&quoted=4144",
-    ),
-    makeCatalog(),
-  );
+test("snapshots a Datacenter allocation and add-on at the confirmed listed price", () => {
+  const catalog = makeCatalog([{ ...datacenter, price: 37.06 }]);
+  const selection = "product=datacenter&plan=datacenter&offer=30.1000.1000&extra=priority:1";
+  const form = makeForm(`${selection}&quoted=5188`);
+  form.set("allocation.us", "600");
+  form.set("allocation.br", "400");
 
-  assert.match(result.error, /IPv6 packages only/i);
+  const { order, error } = validatePayableOrderRequest(form, catalog);
+  assert.ok(order, error);
+  assert.equal(order.productType, "DATACENTER");
+  assert.equal(order.supplierPackageId, datacenter.id);
+  assert.equal(order.paymentEnvironment, "SANDBOX");
+  assert.equal(order.ipQuantity, 1000);
+  assert.deepEqual(order.countryAllocation, { US: 600, BR: 400 });
+  assert.deepEqual(order.addOns, [{ id: "priority", label: "High priority", percent: 25, count: 1 }]);
+  assert.equal(order.catalogBasePriceCents, 3706);
+  assert.equal(order.sellingPriceCents, 5188);
+
+  form.set("selection", `${selection}&quoted=5189`);
+  assert.equal(validatePayableOrderRequest(form, catalog).priceChanged, true);
+  form.set("selection", `${selection}&quoted=5188`);
+  form.set("allocation.br", "399");
+  assert.match(validatePayableOrderRequest(form, catalog).error, /allocate exactly 1,000/i);
+});
+
+test("Datacenter enforces package options, add-on limits and the $10 minimum", () => {
+  const selection = "product=datacenter&plan=datacenter&offer=30.1000.100";
+  const form = makeForm(`${selection}&quoted=1000`);
+  form.set("allocation.us", "100");
+  const plan = { ...datacenter, ips: 100, price: 8.93 };
+  const catalog = makeCatalog([plan]);
+
+  assert.equal(validatePayableOrderRequest(form, catalog).order?.sellingPriceCents, 1000);
+
+  form.set("selection", `${selection}&quoted=999`);
+  assert.match(validatePayableOrderRequest(form, makeCatalog([{ ...plan, price: 8.92 }])).error, /unavailable/i);
+
+  for (const invalid of [
+    selection.replace("plan=datacenter", "plan=traffic"),
+    selection.replace("offer=30.1000.100", "offer=7.1000.100"),
+    `${selection}&extra=priority:2`,
+    `${selection}&extra=priority:1&extra=priority:1`,
+    `${selection}&extra=concurrency:1`,
+    `${selection}&extra=unknown:1`,
+  ]) {
+    form.set("selection", `${invalid}&quoted=1250`);
+    assert.match(validatePayableOrderRequest(form, catalog).error, /unavailable/i);
+  }
 });
 
 test("rejects IPv6 orders containing country allocations", () => {

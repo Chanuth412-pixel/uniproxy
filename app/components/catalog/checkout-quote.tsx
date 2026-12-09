@@ -4,16 +4,17 @@ import { formatRate, formatTotal, optionLabel } from "../../lib/catalog/pricing"
 import type { Location } from "../../lib/catalog/types";
 import type { DatacenterAvailabilityState } from "../../lib/orders/datacenter-availability.actions";
 import { ButtonLink, IconTile } from "../ui";
-import { DatacenterAllocation } from "./datacenter-allocation";
+import { DatacenterAllocation, DatacenterAllocationProvider } from "./datacenter-allocation";
 
 type CheckoutContext = NonNullable<ReturnType<typeof getCheckoutContext>>;
 
-export function CheckoutQuote({ context, description, children, forOrder = false, allocationLocations, reconfirmHref,
+export function CheckoutQuote({ context, description, children, forOrder = false, forSandbox = false, allocationLocations, reconfirmHref,
   availabilityAction, availabilityIdempotencyKey }: {
   context: CheckoutContext;
   description: string;
   children: ReactNode;
   forOrder?: boolean;
+  forSandbox?: boolean;
   allocationLocations?: readonly Location[];
   reconfirmHref?: string;
   availabilityAction?: (
@@ -25,7 +26,7 @@ export function CheckoutQuote({ context, description, children, forOrder = false
   const { id, product, selection } = context;
   const { variant, offer, extras, labels, quote: { totalCents, extras: selectedExtras } } = selection;
 
-  return (
+  const quote = (
     <div className="checkout-grid" data-tone={product.tone}>
       <section className="surface checkout-details" aria-labelledby="selection-heading">
         <div className="pricing-config-heading">
@@ -41,8 +42,8 @@ export function CheckoutQuote({ context, description, children, forOrder = false
           {selectedExtras.map(({ extra, count }) => <div key={extra.id}><dt>{extra.label}</dt>
             <dd>{extra.kind === "quantity" ? count : "Selected"}</dd></div>)}
         </dl>
-        {id === "datacenter" && <DatacenterAllocation count={Number(offer.choices.ips)} forOrder={forOrder}
-          locations={allocationLocations} availabilityAction={availabilityAction}
+        {id === "datacenter" && <DatacenterAllocation forOrder={forOrder} forSandbox={forSandbox}
+          availabilityAction={availabilityAction}
           selection={context.query.toString()} idempotencyKey={availabilityIdempotencyKey} />}
       </section>
       <section className="surface pricing-summary checkout-total" aria-labelledby="checkout-total">
@@ -64,4 +65,8 @@ export function CheckoutQuote({ context, description, children, forOrder = false
       </section>
     </div>
   );
+
+  return id === "datacenter"
+    ? <DatacenterAllocationProvider count={Number(offer.choices.ips)} locations={allocationLocations}>{quote}</DatacenterAllocationProvider>
+    : quote;
 }

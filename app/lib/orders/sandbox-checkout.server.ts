@@ -6,11 +6,15 @@ import { getDatabase } from "../db.server";
 import { createPaymentInvoice } from "../payments/invoice-service.server";
 import { isNowPaymentsSandboxConfigured } from "../payments/nowpayments.server";
 import { createPaymentWithAttempt, PaymentPersistenceError } from "../payments/payment-store.server";
+import { checkDatacenterCountryStock } from "../supplier/datacenter-stock.server";
 import { isOrderUuid } from "./order-request";
-import { savePayableOrder } from "./order-store";
+import { findOrderSubmission, savePayableOrder } from "./order-store";
 import { validatePayableOrderRequest } from "./payable-order-request.server";
 
-const checkoutDependencies = { readRequestUser, getCheckoutCatalog, getDatabase, savePayableOrder, createPaymentWithAttempt };
+const checkoutDependencies = {
+  readRequestUser, getCheckoutCatalog, getDatabase, findOrderSubmission, checkDatacenterCountryStock,
+  savePayableOrder, createPaymentWithAttempt,
+};
 
 type SandboxCheckoutResult =
   | ({ orderId: string; paymentId: string } & Awaited<ReturnType<typeof createPaymentInvoice>>)
@@ -62,7 +66,19 @@ export async function createSandboxCheckout(
     }
 
     const database = dependencies.getDatabase();
-    const receipt = await dependencies.savePayableOrder(database, customer.id, validated.request, validated.order);
+    const { request, order } = validated;
+    let receipt: Awaited<ReturnType<typeof findOrderSubmission>> = null;
+    if (request.product === "datacenter") {
+      // A matching saved allocation already passed its stock check.
+      receipt = await dependencies.findOrderSubmission(database, customer.id, request, order);
+      if (!receipt) {
+        const stock = await dependencies.checkDatacenterCountryStock(order.countryAllocation);
+        if (!stock.ok) {
+          return { status: stock.code === "stock_unavailable" ? "unavailable" : "invalid_checkout", error: stock.error };
+        }
+      }
+    }
+    receipt ??= await dependencies.savePayableOrder(database, customer.id, request, order);
     if ("error" in receipt) return { status: "conflict", error: receipt.error };
     orderId = receipt.id;
 
@@ -71,7 +87,7 @@ export async function createSandboxCheckout(
       environment: "SANDBOX",
       purpose: "ORDER_PAYMENT",
       orderId,
-      expectedAmountCents: validated.order.sellingPriceCents,
+      expectedAmountCents: order.sellingPriceCents,
       idempotencyKey: orderId,
     });
     paymentId = payment.id;

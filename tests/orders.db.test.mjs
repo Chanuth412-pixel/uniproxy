@@ -155,6 +155,41 @@ test("sandbox payable orders preserve the validated snapshot and deduplicate per
   });
 });
 
+test("sandbox payable Datacenter orders persist package details and reject allocation changes on retry", async () => {
+  await withOrderCustomers(async (db, customerA, customerB) => {
+    const supplierPackageId = "supplier-datacenter-package";
+    const catalog = mapCatProxiesCatalog([{
+      id: supplierPackageId, title: "Supplier Datacenter", proxyType: "DatacenterP",
+      bandwidth: 1000, ips: 1000, speed: null, days: 30, price: 37, hidden: false,
+    }], "listed-price-provisional");
+    const form = new FormData();
+    form.set("idempotencyKey", randomUUID());
+    form.set("selection", "product=datacenter&plan=datacenter&offer=30.1000.1000&extra=priority:1&quoted=5180");
+    form.set("allocation.us", "600");
+    form.set("allocation.br", "400");
+
+    const validated = validatePayableOrderRequest(form, catalog);
+    assert.ok(validated.order, validated.error);
+    const receipt = await savePayableOrder(db, customerA, validated.request, validated.order);
+    assert.ok(receipt.id);
+    assert.deepEqual(await findOrderSubmission(db, customerA, validated.request, validated.order), receipt);
+    assert.equal(await findCustomerOrder(db, customerB, receipt.id), null);
+
+    const stored = await db.order.findUniqueOrThrow({ where: { id: receipt.id } });
+    for (const [field, value] of Object.entries(validated.order)) {
+      assert.deepEqual(field === "markupPercent" ? stored[field].toString() : stored[field], value, field);
+    }
+    assert.equal(stored.supplierOrderId, null);
+
+    form.set("allocation.us", "599");
+    form.set("allocation.br", "401");
+    const retry = validatePayableOrderRequest(form, catalog);
+    assert.ok(retry.order, retry.error);
+    assert.match((await savePayableOrder(db, customerA, retry.request, retry.order)).error, /already been submitted/);
+    assert.deepEqual(await db.order.findUniqueOrThrow({ where: { id: receipt.id } }), stored);
+  });
+});
+
 test("sandbox payable retries reject changed options, prices, suppliers and order modes", async () => {
   await withOrderCustomers(async (db, customerA) => {
     const key = randomUUID();

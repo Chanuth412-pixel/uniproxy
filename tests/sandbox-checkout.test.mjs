@@ -13,11 +13,15 @@ const { createSandboxCheckout } = loadModule("../app/lib/orders/sandbox-checkout
 const catalog = mapCatProxiesCatalog([{
   id: "supplier-ipv6-traffic-package", title: "Supplier IPv6 Bandwidth", proxyType: "Ipv6p",
   bandwidth: 100, ips: null, speed: null, days: 30, price: 20, hidden: false,
+}, {
+  id: "supplier-datacenter-package", title: "Supplier Datacenter", proxyType: "DatacenterP",
+  bandwidth: 1000, ips: 1000, speed: null, days: 30, price: 37, hidden: false,
 }], "listed-price-provisional");
 const invoiceUrl = "https://nowpayments.io/payment/?iid=mock-invoice";
 const flag = "UNIPROXY_SANDBOX_CHECKOUT_ENABLED";
+const datacenterSelection = "product=datacenter&plan=datacenter&offer=30.1000.1000";
 
-function setup(t) {
+function setup(t, expectedAmountCents = 2240) {
   for (const [key, value] of Object.entries({
     [flag]: "true", NOWPAYMENTS_ENABLED: "true", NOWPAYMENTS_ENVIRONMENT: "sandbox",
     NOWPAYMENTS_SANDBOX_API_KEY: "mock-key", NOWPAYMENTS_REQUEST_TIMEOUT_MS: "1000",
@@ -31,12 +35,12 @@ function setup(t) {
   }
 
   const customer = { id: randomUUID(), role: "CUSTOMER" };
-  const state = { customer, source: "catproxies", freshness: "fresh", catalog };
+  const state = { customer, source: "catproxies", freshness: "fresh", catalog, stock: { ok: true } };
   const orderId = randomUUID();
-  const payment = { id: randomUUID(), customerId: customer.id, expectedAmountCents: 2240, status: "PENDING" };
+  const payment = { id: randomUUID(), customerId: customer.id, expectedAmountCents, status: "PENDING" };
   const attempt = {
     id: randomUUID(), environment: "SANDBOX", creationStatus: "PREPARED", reference: "UPA-MOCK",
-    requestSnapshot: { priceAmountCents: 2240, price_currency: "usd", order_id: "UPA-MOCK" },
+    requestSnapshot: { priceAmountCents: expectedAmountCents, price_currency: "usd", order_id: "UPA-MOCK" },
   };
   const form = new FormData();
   form.set("idempotencyKey", randomUUID());
@@ -63,18 +67,26 @@ function setup(t) {
     readRequestUser: t.mock.fn(async () => state.customer),
     getCheckoutCatalog: t.mock.fn(async () => ({ ...state })),
     getDatabase: t.mock.fn(() => database),
+    checkDatacenterCountryStock: t.mock.fn(async () => state.stock),
+    findOrderSubmission: t.mock.fn(async (_db, owner, request) => {
+      assert.equal(owner, customer.id);
+      if (!state.savedFingerprint) return null;
+      return state.savedFingerprint === request.requestFingerprint ? { id: orderId } : { error: "Conflicting checkout" };
+    }),
     savePayableOrder: t.mock.fn(async (_db, owner, request, order) => {
       assert.equal(owner, customer.id);
       assert.equal(request.idempotencyKey, form.get("idempotencyKey"));
-      assert.equal(order.sellingPriceCents, 2240);
+      assert.equal(order.sellingPriceCents, expectedAmountCents);
       assert.equal(order.mode, "PAYABLE");
-      return state.orderConflict ? { error: "Conflicting checkout" } : { id: orderId };
+      if (state.orderConflict) return { error: "Conflicting checkout" };
+      state.savedFingerprint = request.requestFingerprint;
+      return { id: orderId };
     }),
     createPaymentWithAttempt: t.mock.fn(async (_db, owner, input) => {
       assert.equal(owner.id, customer.id);
       assert.deepEqual(input, {
         purpose: "ORDER_PAYMENT", environment: "SANDBOX", orderId,
-        expectedAmountCents: 2240, idempotencyKey: orderId,
+        expectedAmountCents, idempotencyKey: orderId,
       });
       if (state.failPayment) throw new Error("payment store unavailable");
       return { ...payment, attempts: [{ ...attempt }] };
@@ -83,10 +95,10 @@ function setup(t) {
   const fetch = t.mock.method(globalThis, "fetch", async (url, request) => {
     assert.equal(url, "https://api-sandbox.nowpayments.io/v1/invoice");
     assert.equal(request.method, "POST");
-    assert.deepEqual(JSON.parse(request.body), { price_amount: 22.4, price_currency: "usd", order_id: "UPA-MOCK" });
+    assert.deepEqual(JSON.parse(request.body), { price_amount: expectedAmountCents / 100, price_currency: "usd", order_id: "UPA-MOCK" });
     if (state.failProvider) throw new Error("network failure");
     return Response.json({
-      id: "mock-invoice", invoice_url: invoiceUrl, price_amount: "22.40", price_currency: "usd", pay_currency: null,
+      id: "mock-invoice", invoice_url: invoiceUrl, price_amount: (expectedAmountCents / 100).toFixed(2), price_currency: "usd", pay_currency: null,
     }, { status: 201 });
   });
 
@@ -123,13 +135,62 @@ test("requires a fresh supplier catalog and a confirmed IPv6 quote before writin
   for (const selection of [
     "product=ipv6&plan=traffic&offer=100",
     "product=ipv6&plan=traffic&offer=100&quoted=2239",
-    "product=datacenter&plan=datacenter&offer=30.1000.1000&quoted=2240",
   ]) {
     form.set("selection", selection);
     assert.equal((await submit()).status, "invalid_checkout");
   }
   assert.equal(dependencies.getDatabase.mock.callCount(), 0);
+  assert.equal(dependencies.checkDatacenterCountryStock.mock.callCount(), 0);
   assert.equal(fetch.mock.callCount(), 0);
+});
+
+test("Datacenter needs a confirmed quote and fresh stock in each selected country before writing", async (t) => {
+  const { state, form, dependencies, submit, fetch } = setup(t, 4144);
+  form.set("allocation.us", "600");
+  form.set("allocation.br", "400");
+  form.set("selection", `${datacenterSelection}&quoted=4143`);
+  assert.equal((await submit()).priceChanged, true);
+  assert.equal(dependencies.checkDatacenterCountryStock.mock.callCount(), 0);
+
+  form.set("selection", `${datacenterSelection}&quoted=4144`);
+  form.set("allocation.br", "399");
+  assert.match((await submit()).error, /allocate exactly 1,000/i);
+  assert.equal(dependencies.checkDatacenterCountryStock.mock.callCount(), 0);
+  form.set("allocation.br", "400");
+
+  for (const code of ["stock_unavailable", "insufficient_stock", "unsupported_country"]) {
+    state.stock = { ok: false, code, error: `Datacenter stock check failed: ${code}` };
+    assert.equal((await submit()).error, state.stock.error);
+  }
+  assert.deepEqual(dependencies.checkDatacenterCountryStock.mock.calls.map(({ arguments: args }) => args[0]),
+    Array.from({ length: 3 }, () => ({ US: 600, BR: 400 })));
+  assert.equal(dependencies.savePayableOrder.mock.callCount(), 0);
+  assert.equal(dependencies.createPaymentWithAttempt.mock.callCount(), 0);
+  assert.equal(fetch.mock.callCount(), 0);
+});
+
+test("Datacenter retries reuse a saved allocation and invoice after stock changes", async (t) => {
+  const { state, form, dependencies, submit, fetch, orderId, payment } = setup(t, 5180);
+  form.set("selection", `${datacenterSelection}&extra=priority:1&quoted=5180`);
+  form.set("allocation.us", "600");
+  form.set("allocation.br", "400");
+  state.failPayment = true;
+  assert.equal((await submit()).orderId, orderId);
+  const order = dependencies.savePayableOrder.mock.calls[0].arguments[3];
+  assert.equal(order.productType, "DATACENTER");
+  assert.deepEqual(order.countryAllocation, { US: 600, BR: 400 });
+
+  state.failPayment = false;
+  state.stock = { ok: false, code: "stock_unavailable", error: "Stock unavailable" };
+  const created = { status: "created", orderId, paymentId: payment.id, invoiceId: "mock-invoice", invoiceUrl };
+  assert.deepEqual(await submit(), created);
+  assert.deepEqual(await submit(), created);
+  form.set("allocation.us", "601");
+  form.set("allocation.br", "399");
+  assert.equal((await submit()).status, "conflict");
+  assert.equal(dependencies.checkDatacenterCountryStock.mock.callCount(), 1);
+  assert.equal(dependencies.savePayableOrder.mock.callCount(), 1);
+  assert.equal(fetch.mock.callCount(), 1);
 });
 
 test("concurrent submissions reuse the order, payment key and invoice attempt", async (t) => {
@@ -255,17 +316,18 @@ test("the checkout action refuses unsafe invoice redirects", async (t) => {
 
 test("the checkout quote only shows the payment form after price confirmation", () => {
   const { CheckoutQuote } = loadModule("../app/components/catalog/checkout-quote.tsx");
-  const { SandboxPaymentForm } = loadModule("../app/components/dashboard/sandbox-payment-form.tsx");
+  const { SandboxPaymentForm, SandboxPaymentSubmit } = loadModule("../app/components/dashboard/sandbox-payment-form.tsx");
   const { getCheckoutContext } = loadModule("../app/lib/catalog/checkout-context.server.ts");
   const query = new URLSearchParams("product=ipv6&plan=traffic&offer=100");
   const key = randomUUID();
   const render = () => {
     const context = getCheckoutContext(query, catalog, "catproxies");
-    return renderToStaticMarkup(createElement(CheckoutQuote, {
+    const quote = createElement(CheckoutQuote, {
       context, description: "Sandbox checkout", reconfirmHref: `/dashboard/buy/checkout?${context.query}`,
-    }, createElement(SandboxPaymentForm, {
+    }, createElement(SandboxPaymentSubmit));
+    return renderToStaticMarkup(context.quoteNeedsConfirmation ? quote : createElement(SandboxPaymentForm, {
       selection: context.query.toString(), idempotencyKey: key, checkoutAction: async () => ({ error: "" }),
-    })));
+    }, quote));
   };
 
   const unconfirmed = render();
@@ -273,6 +335,37 @@ test("the checkout quote only shows the payment form after price confirmation", 
   assert.doesNotMatch(unconfirmed, /Pay in sandbox/);
   query.set("quoted", "2240");
   const confirmed = render();
-  assert.match(confirmed, /Pay in sandbox/);
+  assert.match(confirmed, /<button\b(?![^>]*\bdisabled\b)[^>]*>Pay in sandbox<\/button>/);
   assert.match(confirmed, new RegExp(`name="idempotencyKey" value="${key}"`));
+});
+
+test("Datacenter availability and payment share the same country allocation fields", () => {
+  const { CheckoutQuote } = loadModule("../app/components/catalog/checkout-quote.tsx");
+  const { SandboxPaymentForm, SandboxPaymentSubmit } = loadModule("../app/components/dashboard/sandbox-payment-form.tsx");
+  const { getCheckoutContext } = loadModule("../app/lib/catalog/checkout-context.server.ts");
+  const context = getCheckoutContext(new URLSearchParams(`${datacenterSelection}&quoted=4144`), catalog, "catproxies");
+  const quote = createElement(CheckoutQuote, {
+    context, description: "Sandbox checkout", forSandbox: true,
+    availabilityAction: async () => ({ ok: true, message: "Available" }),
+    allocationLocations: [{ id: "us", label: "United States", available: 1000 }],
+  }, createElement(SandboxPaymentSubmit));
+  const markup = renderToStaticMarkup(createElement(SandboxPaymentForm, {
+    selection: context.query.toString(), idempotencyKey: randomUUID(), checkoutAction: async () => ({ error: "" }),
+  }, quote));
+
+  assert.equal((markup.match(/<form\b/g) ?? []).length, 1);
+  assert.match(markup, /<form\b[^]*name="allocation\.us"[^]*Check current availability[^]*Pay in sandbox[^]*<\/form>/);
+  assert.match(markup, /<button\b[^>]*\bdisabled=""[^>]*>Pay in sandbox<\/button>/);
+});
+
+test("Datacenter payment is ready only when the package count fits the selected country pools", () => {
+  const { getDatacenterAllocationStatus } = loadModule("../app/components/catalog/datacenter-allocation.tsx");
+  const locations = [{ id: "us", label: "United States", available: 600 }, { id: "br", label: "Brazil", available: 500 }];
+  const isReady = (allocations) => getDatacenterAllocationStatus(1000, locations, allocations).ready;
+
+  assert.equal(isReady({ us: 600, br: 400 }), true);
+  assert.equal(isReady({ us: 599, br: 400 }), false);
+  assert.equal(isReady({ us: 600, br: 401 }), false);
+  assert.equal(isReady({ us: 601, br: 399 }), false);
+  assert.equal(isReady({ us: 600, de: 400 }), false);
 });

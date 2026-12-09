@@ -3,12 +3,8 @@ import "server-only";
 
 import type { Catalog } from "../catalog/catalog.server";
 
-import {
-  getOfferTitle,
-  meetsMinimum,
-  optionLabel,
-  priceWithMarkup,
-} from "../catalog/pricing";
+import { meetsMinimum, priceWithMarkup } from "../catalog/pricing";
+import { getCatProxiesListedPriceBasisCents } from "../supplier/catalog-mapping.server";
 
 import {
   readOrderRequest,
@@ -27,14 +23,7 @@ export function validatePayableOrderRequest(
     return request;
   }
 
-  // Initially support IPv6 checkout only.
-  if (request.product !== "ipv6") {
-    return {
-      error: "Payable checkout currently supports IPv6 packages only.",
-    };
-  }
-
-  if (request.selection.has("extra")) {
+  if (request.product === "ipv6" && request.selection.has("extra")) {
     return { error: "Invalid IPv6 package configuration." };
   }
 
@@ -49,12 +38,8 @@ export function validatePayableOrderRequest(
     };
   }
 
-  const {
-    selection: { variant, offer, quote },
-    pricing,
-    durationDays,
-    bandwidthGb,
-  } = validated;
+  const { pricing, order } = validated;
+  const { catalogBasePriceCents, sellingPriceCents, addOns } = order;
 
   // Only accept supplier-backed packages.
   if (
@@ -69,11 +54,16 @@ export function validatePayableOrderRequest(
   // Validate the configured selling-price policy.
   if (
     pricing.markupPercent !== String(payableMarkupPercent) ||
-    !Number.isInteger(pricing.catalogBasePriceCents) ||
-    pricing.catalogBasePriceCents < 1 ||
-    !meetsMinimum(quote.totalCents) ||
-    quote.totalCents > 2_147_483_647 ||
-    quote.totalCents !== priceWithMarkup(pricing.catalogBasePriceCents, payableMarkupPercent)
+    !Number.isSafeInteger(catalogBasePriceCents) ||
+    catalogBasePriceCents < 1 ||
+    catalogBasePriceCents > 2_147_483_647 ||
+    !meetsMinimum(sellingPriceCents) ||
+    sellingPriceCents > 2_147_483_647 ||
+    addOns.length > 3 ||
+    sellingPriceCents !== priceWithMarkup(
+      getCatProxiesListedPriceBasisCents(catalogBasePriceCents / 100, addOns.length),
+      payableMarkupPercent,
+    )
   ) {
     return {
       error: "This package has an invalid selling price.",
@@ -83,7 +73,7 @@ export function validatePayableOrderRequest(
   // Require confirmation of the current price.
   if (
     request.selection.get("quoted") !==
-    String(quote.totalCents)
+    String(sellingPriceCents)
   ) {
     return {
       error: "The quoted price has changed. Reopen checkout and confirm the current total.",
@@ -91,61 +81,25 @@ export function validatePayableOrderRequest(
     };
   }
 
-  const options = variant.groups.map((group) => ({
-    id: group.id,
-    label: group.label,
-    selection: optionLabel(group, offer),
-    value: offer.choices[group.id],
-  }));
-
-  const packageName =
-    variant.id === "speed"
-      ? `${optionLabel(variant.groups[0], offer)} Unlimited · ${getOfferTitle(variant, offer)}`
-      : getOfferTitle(variant, offer);
-
   if (
-    offer.id.length > 64 ||
-    packageName.length > 120
+    order.packageId.length > 64 ||
+    order.packageName.length > 120
   ) {
     return {
       error: "This package cannot be ordered.",
     };
   }
 
-  const order = {
-    productType: "IPV6",
-    packageId: offer.id,
-    packageName,
-    supplierPackageId: pricing.supplierPackageId,
-
-    configuration: {
-      variantId: variant.id,
-      variantName: variant.label,
-      options,
-    },
-
-    durationDays,
-    bandwidthGb,
-    ipQuantity: null,
-    countryAllocation: {},
-    addOns: [],
-
-    catalogBasePriceCents:
-      pricing.catalogBasePriceCents,
-
-    markupPercent: pricing.markupPercent,
-    sellingPriceCents: quote.totalCents,
-    currency: "USD",
-
-    mode: "PAYABLE",
-    status: "AWAITING_PAYMENT",
-    paymentEnvironment: "SANDBOX",
-    pricingSource: "CATPROXIES_LISTED_PRICE",
-  } as const;
-
   return {
     request,
-    order,
+    order: {
+      ...order,
+      supplierPackageId: pricing.supplierPackageId,
+      mode: "PAYABLE",
+      status: "AWAITING_PAYMENT",
+      paymentEnvironment: "SANDBOX",
+      pricingSource: "CATPROXIES_LISTED_PRICE",
+    } as const,
   };
 }
 

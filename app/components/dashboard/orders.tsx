@@ -84,7 +84,9 @@ export function OrderDetailsPanels({ order }: { order: OrderDetails }) {
             <div><dt>Status</dt><dd><OrderStatus status={order.status} /></dd></div>
             <div><dt>Pricing source</dt><dd>{pricingSources[order.pricingSource]}</dd></div>
           </dl>
-          <p className="dash-order-note">This is a test order. It will never be charged or fulfilled.</p>
+          {order.status === "TEST"
+            ? <p className="dash-order-note">This is a test order. It will never be charged or fulfilled.</p>
+            : order.pricingSource === "CATPROXIES_LISTED_PRICE" && <p className="dash-order-note">This is a sandbox order. It will never be fulfilled.</p>}
         </section>
         <section className="surface dash-info-panel" aria-labelledby="order-configuration">
           <h2 id="order-configuration">Package configuration</h2>
