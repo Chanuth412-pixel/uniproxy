@@ -8,6 +8,7 @@ import type {
 
 import {
   createNowPaymentsInvoice,
+  getNowPaymentsSandboxIpnCallbackUrl,
   NowPaymentsError,
   type CreateNowPaymentsInvoiceInput,
 } from "./nowpayments.server";
@@ -270,7 +271,7 @@ export async function createPaymentInvoice(
   try {
     // The database claim finishes before this API request.
     const invoice = await createNowPaymentsInvoice(
-      request,
+      { ...request, ipnCallbackUrl: getNowPaymentsSandboxIpnCallbackUrl() },
       "sandbox",
     );
 

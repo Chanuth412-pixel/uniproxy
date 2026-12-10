@@ -6,6 +6,7 @@ const apiBaseUrls = {
 } as const;
 
 const defaultTimeoutMs = 10_000;
+const sandboxIpnPath = "/api/payments/nowpayments/sandbox/ipn";
 const paymentStatuses = [
   "waiting", "confirming", "confirmed", "sending", "partially_paid", "finished", "failed", "refunded", "expired",
 ] as const;
@@ -101,9 +102,40 @@ function requestConfiguration(): RequestConfiguration {
   return { environment, apiKey, timeoutMs };
 }
 
+export function readNowPaymentsSandboxIpnSecret(): string | null {
+  const enabled = process.env.NOWPAYMENTS_ENABLED?.trim() === "true";
+  const environment = process.env.NOWPAYMENTS_ENVIRONMENT?.trim() || "sandbox";
+  const secret = process.env.NOWPAYMENTS_SANDBOX_IPN_SECRET;
+  return enabled && environment === "sandbox" && secret?.trim() ? secret : null;
+}
+
+export function getNowPaymentsSandboxIpnCallbackUrl(): string {
+  if (requestConfiguration().environment !== "sandbox" || !readNowPaymentsSandboxIpnSecret()) {
+    throw new NowPaymentsError("configuration");
+  }
+
+  const value = process.env.NOWPAYMENTS_SANDBOX_IPN_CALLBACK_URL?.trim() ?? "";
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new NowPaymentsError("configuration");
+  }
+
+  const hostname = url.hostname.replace(/\.$/, "");
+  if (!/^https:\/\/[^/]/i.test(value) || url.protocol !== "https:" || url.username || url.password
+    || url.href !== `${url.origin}${sandboxIpnPath}`
+    || hostname === "localhost" || hostname.endsWith(".localhost")
+    || /^127(?:\.\d{1,3}){3}$/.test(hostname) || hostname === "[::1]") {
+    throw new NowPaymentsError("configuration");
+  }
+  return url.href;
+}
+
 export function isNowPaymentsSandboxConfigured(): boolean {
   try {
-    return requestConfiguration().environment === "sandbox";
+    getNowPaymentsSandboxIpnCallbackUrl();
+    return true;
   } catch {
     return false;
   }

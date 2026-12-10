@@ -98,12 +98,12 @@ test("rejects disabled and invalid invoice requests without network access", asy
   assert.equal(fetchMock.mock.callCount(), 0);
 });
 
-test("retrieves a validated payment status with the documented path and authentication", async (context) => {
-  configure(context);
+test("retrieves a validated payment status without invoice callback configuration", async (context) => {
+  configure(context, { NOWPAYMENTS_SANDBOX_IPN_CALLBACK_URL: undefined, NOWPAYMENTS_SANDBOX_IPN_SECRET: undefined });
   const response = paymentResponse({ payment_id: 1234567890123, price_amount: "123.450000001" });
   const fetchMock = context.mock.method(globalThis, "fetch", async () => Response.json(response));
 
-  assert.deepEqual(await getNowPaymentsPaymentStatus(1234567890123), response);
+  assert.deepEqual(await getNowPaymentsPaymentStatus(1234567890123, "sandbox"), response);
   const [url, options] = fetchMock.mock.calls[0].arguments;
   assert.equal(url, "https://api-sandbox.nowpayments.io/v1/payment/1234567890123");
   assert.equal(options.method, "GET");

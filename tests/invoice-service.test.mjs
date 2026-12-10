@@ -3,9 +3,14 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 
 import * as invoiceModule from "../app/lib/payments/invoice-service.server.ts";
+import * as nowPaymentsModule from "../app/lib/payments/nowpayments.server.ts";
 
 const { createPaymentInvoice } =
   invoiceModule.default ?? invoiceModule;
+const { isNowPaymentsSandboxConfigured } =
+  nowPaymentsModule.default ?? nowPaymentsModule;
+const callbackUrl = "https://sandbox.example.test/api/payments/nowpayments/sandbox/ipn";
+const callbackSetting = "NOWPAYMENTS_SANDBOX_IPN_CALLBACK_URL";
 
 function setup(t, handler) {
   const settings = {
@@ -13,6 +18,10 @@ function setup(t, handler) {
     NOWPAYMENTS_ENVIRONMENT: "sandbox",
     NOWPAYMENTS_SANDBOX_API_KEY: "mock-key",
     NOWPAYMENTS_PRODUCTION_API_KEY: "mock-production-key",
+    NOWPAYMENTS_SANDBOX_IPN_SECRET: "mock-ipn-secret",
+    NOWPAYMENTS_PRODUCTION_IPN_SECRET: "mock-production-ipn-secret",
+    NOWPAYMENTS_REQUEST_TIMEOUT_MS: "1000",
+    [callbackSetting]: callbackUrl,
   };
 
   const previous = {};
@@ -139,6 +148,7 @@ test("creates an invoice once and reuses it", async (t) => {
 
     assert.equal(body.price_amount, 22.4);
     assert.equal(body.order_id, "UPA-TEST");
+    assert.equal(body.ipn_callback_url, callbackUrl);
 
     return invoiceResponse();
   });
@@ -149,6 +159,7 @@ test("creates an invoice once and reuses it", async (t) => {
     ctx.attempt.id,
   );
 
+  delete process.env[callbackSetting];
   const second = await createPaymentInvoice(
     ctx.database,
     ctx.customer,
@@ -158,6 +169,37 @@ test("creates an invoice once and reuses it", async (t) => {
   assert.equal(first.status, "created");
   assert.deepEqual(first, second);
   assert.equal(ctx.calls(), 1);
+});
+
+test("rejects invalid sandbox callback configuration before sending an invoice", async (t) => {
+  const ctx = setup(t, async () => assert.fail("Invoice must not be sent"));
+  const path = new URL(callbackUrl).pathname;
+  assert.equal(isNowPaymentsSandboxConfigured(), true);
+
+  for (const invalid of [
+    undefined, "", "not a URL", path,
+    `http://sandbox.example.test${path}`,
+    `https://user:pass@sandbox.example.test${path}`,
+    `https://sandbox.example.test${path.replace("/sandbox/", "/production/")}`,
+    `https://localhost${path}`, `https://127.0.0.1${path}`, `https://[::1]${path}`,
+    `${callbackUrl}?token=example`, `${callbackUrl}#fragment`,
+  ]) {
+    if (invalid === undefined) delete process.env[callbackSetting];
+    else process.env[callbackSetting] = invalid;
+    assert.equal(isNowPaymentsSandboxConfigured(), false, invalid);
+  }
+
+  assert.deepEqual(await createPaymentInvoice(ctx.database, ctx.customer, ctx.attempt.id), { status: "rejected" });
+  assert.equal(ctx.attempt.creationStatus, "REJECTED");
+  assert.equal(ctx.calls(), 0);
+});
+
+test("requires a sandbox signing secret for new invoices", async (t) => {
+  const ctx = setup(t, async () => assert.fail("Invoice must not be sent"));
+  process.env.NOWPAYMENTS_SANDBOX_IPN_SECRET = " ";
+  assert.equal(isNowPaymentsSandboxConfigured(), false);
+  assert.deepEqual(await createPaymentInvoice(ctx.database, ctx.customer, ctx.attempt.id), { status: "rejected" });
+  assert.equal(ctx.calls(), 0);
 });
 
 test("concurrent requests create only one invoice", async (t) => {

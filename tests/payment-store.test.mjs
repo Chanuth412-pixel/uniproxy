@@ -78,6 +78,8 @@ test("sandbox history renders persisted fields and only links to eligible invoic
   const settings = {
     UNIPROXY_SANDBOX_CHECKOUT_ENABLED: "true", NOWPAYMENTS_ENABLED: "true", NOWPAYMENTS_ENVIRONMENT: "sandbox",
     NOWPAYMENTS_SANDBOX_API_KEY: "mock-key", NOWPAYMENTS_REQUEST_TIMEOUT_MS: "1000",
+    NOWPAYMENTS_SANDBOX_IPN_SECRET: "mock-ipn-secret",
+    NOWPAYMENTS_SANDBOX_IPN_CALLBACK_URL: "https://sandbox.example.test/api/payments/nowpayments/sandbox/ipn",
   };
   for (const [key, value] of Object.entries(settings)) {
     const previous = process.env[key];

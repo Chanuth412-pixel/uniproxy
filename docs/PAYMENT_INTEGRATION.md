@@ -27,7 +27,7 @@ The initial attempt is PREPARED. A caller claims it with PREPARED to REQUESTING 
 
 A future reconciliation worker may resolve UNKNOWN to CREATED or REJECTED using provider evidence. A timed-out REQUESTING record also needs reconciliation. Rejection must establish that the request created no invoice. A local timeout cannot establish rejection. Existing invoice creation and request-start timestamps are immutable.
 
-The request snapshot stores integer cents, invoice options and the unique attempt reference intended for provider `order_id`. HTTP callback and return destinations must be added by a future delivery design before enabling invoice dispatch.
+The request snapshot stores integer cents, invoice options and the unique attempt reference sent as `order_id`. At dispatch, the invoice service reads the server-configured sandbox endpoint and sends it as `ipn_callback_url`.
 
 The current provider client supports status lookup by payment ID. Lookup by internal reference or invoice ID is unavailable in this client. An uncertain invoice request must await a correlated callback or verified operator/provider reconciliation. A new submission must not silently create a replacement invoice.
 
@@ -43,11 +43,11 @@ Payment status, invoice creation status, provider status and provider verificati
 
 Each record stores SANDBOX or PRODUCTION. Composite foreign keys prevent cross-environment relationships. Provider identifier uniqueness includes environment. Internal references are globally unique.
 
-The existing API client remains server-only and disabled by default. It selects credentials using server environment configuration. Future reconciliation must explicitly match stored environment to the selected client configuration, and future callback handlers must choose an environment-specific secret from server configuration. A caller-supplied payload cannot establish its own environment.
+The API client is server-only and disabled by default. Sandbox reconciliation matches stored records to the sandbox API configuration. The sandbox callback route checks the selected environment and verifies each request with the sandbox signing secret.
 
 ## Remaining decisions
 
-The business model, fee treatment, partial-payment policy, additional-payment handling, refund accounting and provider-supported recovery of lost invoice responses need review before activation. Wallet ledger entries, settlement operations, payment routes, callback endpoints and supplier purchases are subsequent work. The current live supplier catalog uses provisional acquisition pricing, as described in the README.
+The business model, fee treatment, partial-payment policy, additional-payment handling, refund accounting and provider-supported recovery of lost invoice responses need review before activation. Wallet ledger entries and supplier purchases are subsequent work. The current live supplier catalog uses provisional listed-price pricing, as described in the README.
 
 ## Invoice Creation Service — Phase 5.4
 
@@ -70,12 +70,10 @@ The invoice service connects the payment persistence layer to the NOWPayments AP
 
 Run `npm.cmd run test:payments:invoice`.
 
-Eight automated tests cover invoice creation, concurrency, network failures, amount validation, URL validation, environment isolation, customer ownership and completed payments.
+Automated tests cover callback configuration, invoice creation, concurrency, network failures, amount validation, URL validation, environment isolation, customer ownership and completed payments.
 
 ### Current limitations
 
-- No customer-facing payment endpoint.
-- No automatic payment settlement.
 - No wallet accounting.
 - No live provider verification yet.
 - Production invoice creation and supplier purchasing remain disabled.
@@ -91,3 +89,31 @@ The worker does not settle payments or change customer balances.
 Run its automated tests using `npm.cmd run test:payments:worker`.
 
 Periodic execution, retry scheduling and operational monitoring are not yet implemented.
+
+## Manual sandbox checkout and IPN verification
+
+1. Use an isolated UniProxy instance with a migrated test database and a customer account. Route a publicly reachable HTTPS hostname to that instance. Allow NOWPayments to POST directly to `/api/payments/nowpayments/sandbox/ipn`.
+2. Set the following in the instance's server environment. For local testing, put the same settings and `DATABASE_URL` in the project `.env` used by the worker command. Use the sandbox API key and matching sandbox IPN signing secret. The callback URL must use HTTPS and the exact route, without credentials, a query string or a fragment. Replace the example hostname with yours.
+
+   ```dotenv
+   NOWPAYMENTS_ENABLED=true
+   NOWPAYMENTS_ENVIRONMENT=sandbox
+   NOWPAYMENTS_SANDBOX_API_KEY=
+   NOWPAYMENTS_SANDBOX_IPN_SECRET=
+   NOWPAYMENTS_SANDBOX_IPN_CALLBACK_URL=https://sandbox.example.com/api/payments/nowpayments/sandbox/ipn
+   UNIPROXY_SANDBOX_CHECKOUT_ENABLED=true
+   UNIPROXY_CATALOG_SOURCE=catproxies
+   CATPROXIES_API_KEY=
+   CATPROXIES_SELLING_PRICE_POLICY=listed-price-provisional
+   ```
+
+3. Start or restart the instance. As a customer, start a new IPv6 or Datacenter checkout and confirm the price. For Datacenter, allocate the full package across the available countries. Select **Pay in sandbox** and confirm the saved payment shows a created invoice at the quoted USD total. Open a new checkout for this check because the callback URL is set when the invoice is created.
+4. Complete the hosted invoice using the NOWPayments sandbox test flow and sandbox funds. Check for a successful IPN POST and a pending sandbox callback in the dry run. Use the reconciliation worker to fetch the provider observation, then the settlement worker to evaluate verified finished payments.
+
+   ```powershell
+   npm.cmd run payments:reconcile -- --dry-run
+   npm.cmd run payments:reconcile -- --run-sandbox
+   npm.cmd run payments:reconcile -- --run-settlement-sandbox
+   ```
+
+5. Verify a successful settlement shows **Paid** in Orders and Payments. If delivery fails, check the public route and sandbox secret. If settlement requires review, inspect the worker summary and persisted evidence. The settlement guard sends numeric `pay_amount` or `actually_paid` fields to review with `amount_precision_unconfirmed`; automatic settlement requires exact decimal strings.

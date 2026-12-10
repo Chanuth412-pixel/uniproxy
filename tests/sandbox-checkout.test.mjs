@@ -18,6 +18,7 @@ const catalog = mapCatProxiesCatalog([{
   bandwidth: 1000, ips: 1000, speed: null, days: 30, price: 37, hidden: false,
 }], "listed-price-provisional");
 const invoiceUrl = "https://nowpayments.io/payment/?iid=mock-invoice";
+const callbackUrl = "https://sandbox.example.test/api/payments/nowpayments/sandbox/ipn";
 const flag = "UNIPROXY_SANDBOX_CHECKOUT_ENABLED";
 const datacenterSelection = "product=datacenter&plan=datacenter&offer=30.1000.1000";
 
@@ -25,6 +26,7 @@ function setup(t, expectedAmountCents = 2240) {
   for (const [key, value] of Object.entries({
     [flag]: "true", NOWPAYMENTS_ENABLED: "true", NOWPAYMENTS_ENVIRONMENT: "sandbox",
     NOWPAYMENTS_SANDBOX_API_KEY: "mock-key", NOWPAYMENTS_REQUEST_TIMEOUT_MS: "1000",
+    NOWPAYMENTS_SANDBOX_IPN_SECRET: "mock-ipn-secret", NOWPAYMENTS_SANDBOX_IPN_CALLBACK_URL: callbackUrl,
   })) {
     const previous = process.env[key];
     process.env[key] = value;
@@ -95,7 +97,9 @@ function setup(t, expectedAmountCents = 2240) {
   const fetch = t.mock.method(globalThis, "fetch", async (url, request) => {
     assert.equal(url, "https://api-sandbox.nowpayments.io/v1/invoice");
     assert.equal(request.method, "POST");
-    assert.deepEqual(JSON.parse(request.body), { price_amount: expectedAmountCents / 100, price_currency: "usd", order_id: "UPA-MOCK" });
+    assert.deepEqual(JSON.parse(request.body), {
+      price_amount: expectedAmountCents / 100, price_currency: "usd", order_id: "UPA-MOCK", ipn_callback_url: callbackUrl,
+    });
     if (state.failProvider) throw new Error("network failure");
     return Response.json({
       id: "mock-invoice", invoice_url: invoiceUrl, price_amount: (expectedAmountCents / 100).toFixed(2), price_currency: "usd", pay_currency: null,
@@ -118,6 +122,9 @@ test("requires an explicit flag, a customer session and sandbox payment configur
   assert.equal((await submit()).status, "forbidden");
   state.customer = customer;
   process.env.NOWPAYMENTS_ENVIRONMENT = "production";
+  assert.equal((await submit()).status, "unavailable");
+  process.env.NOWPAYMENTS_ENVIRONMENT = "sandbox";
+  delete process.env.NOWPAYMENTS_SANDBOX_IPN_CALLBACK_URL;
   assert.equal((await submit()).status, "unavailable");
   assert.equal(dependencies.getCheckoutCatalog.mock.callCount(), 0);
   assert.equal(dependencies.getDatabase.mock.callCount(), 0);
