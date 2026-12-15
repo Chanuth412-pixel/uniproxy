@@ -19,6 +19,24 @@ type QueuedJob = {
   purchaseSnapshot: Prisma.JsonValue;
 };
 
+export async function processSimulatedFulfillmentBatch(
+  database: PrismaClient,
+  { limit = 20, signal }: { limit?: number; signal?: AbortSignal } = {},
+) {
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) {
+    throw new RangeError("Fulfillment batch size must be between 1 and 100.");
+  }
+
+  const totals = { completed: 0, reviewRequired: 0 };
+  for (let index = 0; index < limit && !signal?.aborted; index++) {
+    const result = await processNextSimulatedFulfillment(database);
+    if (result.status === "empty") break;
+    if (result.status === "completed") totals.completed++;
+    else totals.reviewRequired++;
+  }
+  return totals;
+}
+
 export async function processNextSimulatedFulfillment(
   database: PrismaClient,
 ) {

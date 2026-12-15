@@ -23,6 +23,12 @@ npm run test:orders:db
 
 The existing payment client tests mock HTTP responses. The persistence tests use only local database operations and synthetic signed payloads.
 
+## Simulated fulfillment
+
+Set `PAYMENT_TEST_DATABASE_URL` and `ORDER_TEST_DATABASE_URL` to `uniproxy_order_test` and `SETTLEMENT_TEST_DATABASE_URL` to `uniproxy_settlement_test`. These settlement tests enforce `127.0.0.1:5433`. Apply all migrations to both databases and run `npm run test:payments:settlement:db`. The concurrency test commits a settlement fixture in the isolated settlement database. Other settlement cases roll back their fixtures.
+
+With `DATABASE_URL` set to an isolated test database, use `npm run fulfillment:worker` to count queued jobs, `npm run fulfillment:worker -- --once --batch-size=20` to run one batch, or `npm run fulfillment:worker -- --watch` to process the queue continuously. The worker only runs the local simulator. It finishes the current transaction on shutdown, and reports aggregate counts. A terminated connection releases any uncommitted claim.
+
 Additional source verification commands are available after client generation.
 
 ```powershell
