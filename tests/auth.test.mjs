@@ -241,7 +241,7 @@ test("test checkout refuses to save or replay an order after an account switch",
       return { order: {
         async findUnique({ where }) {
           assert.deepEqual(where.customerId_idempotencyKey, { customerId: owner.id, idempotencyKey: submission.idempotencyKey });
-          return { id: receipt, requestFingerprint: submission.requestFingerprint };
+          return { id: receipt, requestFingerprint: submission.requestFingerprint, mode: "TEST" };
         },
       } };
     },
