@@ -31,7 +31,8 @@
     "test:payments:settlement:db": "tsx --tsconfig tests/tsconfig.orders.json --test tests/settlement.db.test.mjs",
     "test:payments:settlement:worker": "tsx --tsconfig tests/tsconfig.orders.json --test tests/settlement-worker.test.mjs",
     "test:orders:payable": "tsx --tsconfig tests/tsconfig.orders.json --test tests/payable-order-request.test.mjs",
-    "fulfillment:worker": "tsx --tsconfig tests/tsconfig.orders.json --env-file-if-exists=.env scripts/process-fulfillment.ts"
+    "fulfillment:worker": "tsx --tsconfig tests/tsconfig.orders.json --env-file-if-exists=.env scripts/process-fulfillment.ts",
+    "payments:production:check": "tsx --tsconfig tests/tsconfig.orders.json --env-file-if-exists=.env scripts/check-production-payments.ts"
   },
   "dependencies": {
     "@prisma/adapter-pg": "7.10.1",

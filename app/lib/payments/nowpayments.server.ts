@@ -7,12 +7,14 @@ const apiBaseUrls = {
 
 const defaultTimeoutMs = 10_000;
 const sandboxIpnPath = "/api/payments/nowpayments/sandbox/ipn";
+const productionIpnPath = "/api/payments/nowpayments/production/ipn";
 const paymentStatuses = [
   "waiting", "confirming", "confirmed", "sending", "partially_paid", "finished", "failed", "refunded", "expired",
 ] as const;
 
 const errorMessages = {
   disabled: "NOWPayments operations are disabled.",
+  production_locked: "Production invoice creation is disabled in this release.",
   configuration: "NOWPayments configuration is missing or invalid.",
   timeout: "The NOWPayments request timed out.",
   network: "Could not communicate with NOWPayments.",
@@ -114,22 +116,43 @@ export function getNowPaymentsSandboxIpnCallbackUrl(): string {
     throw new NowPaymentsError("configuration");
   }
 
-  const value = process.env.NOWPAYMENTS_SANDBOX_IPN_CALLBACK_URL?.trim() ?? "";
+  return parseIpnCallback(process.env.NOWPAYMENTS_SANDBOX_IPN_CALLBACK_URL, sandboxIpnPath);
+}
+
+function parseIpnCallback(value: string | undefined, path: string): string {
+  const input = value?.trim() ?? "";
   let url: URL;
   try {
-    url = new URL(value);
+    url = new URL(input);
   } catch {
     throw new NowPaymentsError("configuration");
   }
 
   const hostname = url.hostname.replace(/\.$/, "");
-  if (!/^https:\/\/[^/]/i.test(value) || url.protocol !== "https:" || url.username || url.password
-    || url.href !== `${url.origin}${sandboxIpnPath}`
+  if (!/^https:\/\/[^/]/i.test(input) || url.protocol !== "https:" || url.username || url.password
+    || url.href !== `${url.origin}${path}`
     || hostname === "localhost" || hostname.endsWith(".localhost")
     || /^127(?:\.\d{1,3}){3}$/.test(hostname) || hostname === "[::1]") {
     throw new NowPaymentsError("configuration");
   }
   return url.href;
+}
+
+export function inspectNowPaymentsProductionConfiguration(env: NodeJS.ProcessEnv = process.env) {
+  const apiKey = env.NOWPAYMENTS_PRODUCTION_API_KEY?.trim();
+  const ipnSecret = env.NOWPAYMENTS_PRODUCTION_IPN_SECRET?.trim();
+  const problems: string[] = [];
+  if (!apiKey || apiKey === env.NOWPAYMENTS_SANDBOX_API_KEY?.trim()) problems.push("production_api_key");
+  if (!ipnSecret || ipnSecret === env.NOWPAYMENTS_SANDBOX_IPN_SECRET?.trim()) problems.push("production_ipn_secret");
+  try {
+    parseIpnCallback(env.NOWPAYMENTS_PRODUCTION_IPN_CALLBACK_URL, productionIpnPath);
+  } catch {
+    problems.push("production_callback_url");
+  }
+  if (env.NOWPAYMENTS_ENABLED?.trim() === "true" && env.NOWPAYMENTS_ENVIRONMENT?.trim() === "production") {
+    problems.push("production_environment_enabled");
+  }
+  return { configurationValid: problems.length === 0, invoiceCreationLocked: true, problems };
 }
 
 export function isNowPaymentsSandboxConfigured(): boolean {
@@ -162,6 +185,8 @@ async function requestJson(path: `/${string}`,
   ) {
     throw new NowPaymentsError("configuration");
   }
+
+  if (environment === "production" && method === "POST") throw new NowPaymentsError("production_locked");
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
