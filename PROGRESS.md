@@ -55,6 +55,7 @@ Branch `feat/order-fulfillment`. Starting commit `83797d2`. Existing uncommitted
 
 ## Windows Server deployment preparation
 
+- Commit `012980d`.
 - Added a Manual-mode WinSW service for simulated fulfillment, a staging script and a loopback readiness probe. The Caddy template blocks the readiness endpoint from public traffic. The runbook covers isolated rehearsal, service permissions, monitoring and rollback coordination.
 - Locally parsed the PowerShell and XML files. Verified staging and refusal to overwrite an existing service configuration. Verified the readiness probe with both ready and unavailable loopback responses. Caddy validation and WinSW installation require the target binaries and an isolated Windows Server rehearsal environment.
 
