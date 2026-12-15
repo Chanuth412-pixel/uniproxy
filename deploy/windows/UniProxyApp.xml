@@ -1,0 +1,17 @@
+<service>
+  <id>UniProxyApp</id>
+  <name>UniProxy Next.js</name>
+  <description>UniProxy production-mode Next.js server on loopback.</description>
+  <executable>C:\Program Files\nodejs\node.exe</executable>
+  <arguments>"%BASE%\..\app\node_modules\next\dist\bin\next" start --hostname 127.0.0.1 --port 3001</arguments>
+  <workingdirectory>%BASE%\..\app</workingdirectory>
+  <env name="NODE_ENV" value="production" />
+  <startmode>Manual</startmode>
+  <depend>postgresql-x64-17</depend>
+  <onfailure action="restart" delay="10 sec" />
+  <logpath>%BASE%\..\logs\app</logpath>
+  <log mode="roll-by-size">
+    <sizeThreshold>10240</sizeThreshold>
+    <keepFiles>5</keepFiles>
+  </log>
+</service>

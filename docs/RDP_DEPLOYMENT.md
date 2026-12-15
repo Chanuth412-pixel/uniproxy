@@ -1,0 +1,189 @@
+# UniProxy Windows RDP preview deployment
+
+Use elevated Windows PowerShell 5.1 on the client's Windows Server 2022 Standard x64 host (4 cores, 8 GB RAM). PASTE.AD already uses port 3000. UniProxy will run at `127.0.0.1:3001` behind the existing Caddy instance. The deployment uses PostgreSQL 17.12 at `127.0.0.1:5432` and the existing `uniproxy` database and role.
+
+## 1. Check the host and stage the release
+
+Choose a distinct preview hostname and point its DNS A record at the server. Publish an AAAA record only if the server is reachable over IPv6. Use the existing public Caddy listeners on TCP 80 and 443. Keep TCP 3001 and 5432 off public ingress. Connect directly to Caddy for the preview so the authentication rate limiter receives the client IP from Caddy's socket peer.
+
+Stage the release ZIP with `package.json`, `package-lock.json` and the source at its root. Include only `.env.example` among environment files and exclude `node_modules` and `.next`. Put the [WinSW 2 x64 executable](https://github.com/winsw/winsw/releases) at `C:\Staging\WinSW-x64.exe`. Run the blocks in the same elevated PowerShell session.
+
+```powershell
+$ErrorActionPreference = 'Stop'
+$root = 'C:\UniProxy'
+$app = "$root\app"
+$services = "$root\services"
+$caddyExe = 'C:\Caddy\Caddy.exe'
+$caddyfile = 'C:\Caddy\Caddyfile'
+$pgService = 'postgresql-x64-17'
+$pgBin = 'C:\Program Files\PostgreSQL\17\bin'
+$domain = 'preview.example.com'   # Replace with the public preview hostname.
+
+function Invoke-Checked([string]$Executable, [string[]]$Arguments) {
+    & $Executable @Arguments
+    if ($LASTEXITCODE -ne 0) { throw "$Executable failed with exit code $LASTEXITCODE." }
+}
+
+if ((Get-Service -Name $pgService).Status -ne 'Running') {
+    throw 'The existing PostgreSQL service must be running.'
+}
+if (Get-NetTCPConnection -State Listen -LocalPort 3001 -ErrorAction SilentlyContinue) {
+    throw 'Port 3001 is already in use.'
+}
+Invoke-Checked curl.exe @('-fsS', '-o', 'NUL', 'https://paste.ad/')
+Invoke-Checked "$pgBin\psql.exe" @('-h', '127.0.0.1', '-p', '5432', '-U', 'uniproxy', '-d', 'uniproxy', '-W', '-c', 'SELECT current_database(), current_user;')
+
+New-Item -ItemType Directory -Path $root
+Invoke-Checked icacls.exe @($root, '/inheritance:r', '/grant:r', '*S-1-5-18:(OI)(CI)F', '*S-1-5-32-544:(OI)(CI)F')
+New-Item -ItemType Directory -Path $app,$services,"$root\caddy","$root\logs","$root\logs\app"
+Expand-Archive -LiteralPath 'C:\Staging\uniproxy-release.zip' -DestinationPath $app
+Copy-Item -LiteralPath 'C:\Staging\WinSW-x64.exe' -Destination "$services\UniProxyApp.exe"
+```
+
+The database check should report `uniproxy` for both fields. Use a fresh `C:\UniProxy` directory for these first-deployment commands.
+
+## 2. Select Node.js and configure the preview
+
+The client's Node.js 26.13.1 satisfies the engine ranges declared by the pinned Next.js 16.4.6 and Prisma 7.10.1 packages. Prisma 7.10.1's preinstall check still warns on Node.js 26, and the Prisma 7 support table lists Node.js 24. Use the latest supported Node.js 24 x64 Windows ZIP for UniProxy. Extract it in staging and copy its contents as shown below. Keep the installed Node.js 26.13.1 and npm 11.20.0 for PASTE.AD. [Prisma 7 system requirements](https://www.prisma.io/docs/orm/v7/reference/system-requirements) · [Node.js downloads](https://nodejs.org/en/download)
+
+```powershell
+$nodeDir = "$root\node24"
+New-Item -ItemType Directory -Path $nodeDir
+# Replace the version in this path with the extracted ZIP's directory name.
+Copy-Item -Path 'C:\Staging\node-v24.x.y-win-x64\*' -Destination $nodeDir -Recurse
+
+$nodeExe = Join-Path $nodeDir 'node.exe'
+$npm = Join-Path $nodeDir 'npm.cmd'
+$env:Path = "$nodeDir;$env:Path"
+Invoke-Checked $nodeExe @('--version')
+Invoke-Checked $nodeExe @('-p', 'process.arch')
+Invoke-Checked $npm @('--version')
+```
+
+Expect Node.js `v24.x.y` and architecture `x64`. To qualify the installed Node.js 26 with the install, build and preview checks below, skip the first three lines of the block and set `$nodeDir = Split-Path (Get-Command node.exe -CommandType Application).Source` before resolving `$nodeExe` and `$npm`. Use the same selection for npm, Prisma and the service. The PATH change applies to this PowerShell session. WinSW uses the absolute executable path.
+
+Run the initializer and enter the existing database password at its hidden prompt. The initializer URL-encodes the password for Prisma and generates one proxy key for the app and the Caddy site fragment. If Windows blocks the downloaded script, review it and use `Unblock-File -LiteralPath "$app\deploy\windows\Initialize-Preview.ps1"`.
+
+```powershell
+& "$app\deploy\windows\Initialize-Preview.ps1" -Domain $domain -PostgresService $pgService -NodeExe $nodeExe
+```
+
+The initializer produces `app\.env`, `services\UniProxyApp.xml` and `caddy\UniProxy.caddyfile` under the restricted root. Keep a single root `.env` and keep its settings out of machine and user environment overrides. Inherited process variables take precedence over `.env`. Preserve the file ACLs and keep the values out of shell arguments, transcripts, browser-prefixed variables and source control.
+
+The temporary catalog is active. Both payment flags are false and all NOWPayments and CatProxies credentials are empty. Keep this configuration and leave payment workers, supplier purchasing, renewals and fulfillment disabled. IPv6 test orders create local records. Datacenter test orders require live stock.
+
+## 3. Back up the database, migrate and build
+
+Run these steps from the staging session using the selected npm. Schedule the production build for a quieter period on the shared host.
+
+```powershell
+Set-Location $app
+$dbBackup = "$root\uniproxy-before-preview-$(Get-Date -Format 'yyyyMMdd-HHmmss').dump"
+Invoke-Checked "$pgBin\pg_dump.exe" @('-h', '127.0.0.1', '-p', '5432', '-U', 'uniproxy', '-d', 'uniproxy', '-W', '-Fc', '-f', $dbBackup)
+Invoke-Checked $npm @('ci', '--include=dev')
+Invoke-Checked $npm @('run', 'db:generate')
+Invoke-Checked $npm @('run', 'db:migrate')
+Invoke-Checked $npm @('run', 'build')
+```
+
+Use an unused email address and a password of 16 to 128 characters to create the administrator.
+
+```powershell
+$env:ADMIN_EMAIL = Read-Host 'Administrator email'
+$adminPassword = Read-Host 'Administrator password' -AsSecureString
+try {
+    $env:ADMIN_PASSWORD = [System.Net.NetworkCredential]::new('', $adminPassword).Password
+    Invoke-Checked $npm @('run', 'admin:create')
+} finally {
+    Remove-Item Env:ADMIN_EMAIL,Env:ADMIN_PASSWORD -ErrorAction SilentlyContinue
+    $adminPassword.Dispose()
+}
+```
+
+## 4. Install and start the UniProxy Windows service
+
+WinSW registers UniProxyApp in Manual mode for setup. Configure automatic startup under the virtual account `NT SERVICE\UniProxyApp` before starting it. The service depends on `postgresql-x64-17` and WinSW is configured to restart it on failure. The service account reads the app, including `.env`, and writes to the Next.js build/cache tree and its own logs. [Windows service configuration](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/sc-config)
+
+```powershell
+Invoke-Checked "$services\UniProxyApp.exe" @('install')
+$appAccount = 'NT SERVICE\UniProxyApp'
+Invoke-Checked sc.exe @('config', 'UniProxyApp', 'obj=', $appAccount, 'start=', 'auto')
+
+Invoke-Checked icacls.exe @($root, '/grant:r', "$($appAccount):RX")
+Invoke-Checked icacls.exe @($services, '/grant:r', "$($appAccount):(OI)(CI)RX")
+Invoke-Checked icacls.exe @($app, '/grant:r', "$($appAccount):(OI)(CI)RX")
+Invoke-Checked icacls.exe @("$app\.next", '/grant:r', "$($appAccount):(OI)(CI)M")
+Invoke-Checked icacls.exe @("$root\logs", '/grant:r', "$($appAccount):RX")
+Invoke-Checked icacls.exe @("$root\logs\app", '/grant:r', "$($appAccount):(OI)(CI)M")
+if ($nodeDir -eq "$root\node24") {
+    Invoke-Checked icacls.exe @($nodeDir, '/grant:r', "$($appAccount):(OI)(CI)RX")
+}
+
+Start-Service UniProxyApp
+```
+
+Once Next.js is ready, confirm it answers on loopback before changing Caddy.
+
+```powershell
+Invoke-Checked curl.exe @('-fsS', '-o', 'NUL', 'http://127.0.0.1:3001/')
+Get-NetTCPConnection -State Listen -LocalPort 3001
+```
+
+## 5. Add the preview site to the existing Caddy instance
+
+Confirm `C:\Caddy\Caddyfile` is the configuration used by the running Caddy instance and the selected hostname is available. Review any existing imports and site blocks. Use Caddy's existing working directory and configuration environment if its other sites rely on them.
+
+The preview fragment configures only the selected hostname. Caddy overwrites the inbound `X-Real-IP` and `X-UniProxy-Proxy-Key` headers with the connection address and the generated secret before forwarding to `127.0.0.1:3001`. Keep the fragment and Caddy's admin endpoint private. Avoid debug logging that records upstream request headers. [Caddy import](https://caddyserver.com/docs/caddyfile/directives/import) · [Caddy reverse proxy](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy)
+
+Allow the current Caddy process identity to read the fragment directory. Caddy needs read access only to the import.
+
+```powershell
+$caddyProcess = @(Get-CimInstance Win32_Process -Filter "Name='Caddy.exe'" |
+    Where-Object ExecutablePath -eq $caddyExe)
+if ($caddyProcess.Count -ne 1) { throw 'Identify the running Caddy instance before continuing.' }
+$caddyProcess | Select-Object ProcessId,CommandLine
+$caddyOwner = Invoke-CimMethod -InputObject $caddyProcess[0] -MethodName GetOwnerSid
+if ($caddyOwner.ReturnValue -ne 0 -or !$caddyOwner.Sid) {
+    throw 'Could not determine the current Caddy process identity.'
+}
+if ($caddyOwner.Sid -ne 'S-1-5-18') {
+    Invoke-Checked icacls.exe @($root, '/grant:r', "*$($caddyOwner.Sid):RX")
+    Invoke-Checked icacls.exe @("$root\caddy", '/grant:r', "*$($caddyOwner.Sid):(OI)(CI)RX")
+}
+```
+
+Back up the original Caddyfile and append the import once, outside the existing site and global blocks. Validate the complete configuration and reload the running instance. For a custom admin listener, use the existing address with `caddy reload --address` as needed. If the current configuration sets `admin off`, omit the reload line and schedule a restart using the host's existing Caddy service or task after validation. That restart briefly interrupts PASTE.AD. [Caddy validation and reload](https://caddyserver.com/docs/command-line#caddy-reload)
+
+```powershell
+$caddyBackup = "$root\Caddyfile.before-uniproxy-$(Get-Date -Format 'yyyyMMdd-HHmmss')"
+Copy-Item -LiteralPath $caddyfile -Destination $caddyBackup
+try {
+    [IO.File]::AppendAllText($caddyfile, "`r`n`r`nimport C:/UniProxy/caddy/UniProxy.caddyfile`r`n")
+    Invoke-Checked $caddyExe @('validate', '--config', $caddyfile, '--adapter', 'caddyfile')
+    Invoke-Checked $caddyExe @('reload', '--config', $caddyfile, '--adapter', 'caddyfile')
+} catch {
+    Copy-Item -LiteralPath $caddyBackup -Destination $caddyfile -Force
+    throw
+}
+```
+
+## 6. Verify and roll back if needed
+
+```powershell
+Get-Service $pgService,UniProxyApp
+Get-CimInstance Win32_Service -Filter "Name='UniProxyApp'" | Select-Object Name,State,StartMode,StartName
+Get-NetTCPConnection -State Listen -LocalPort 80,443,3000,3001,5432
+Invoke-Checked icacls.exe @("$app\.env")
+Set-Location $app
+Invoke-Checked "$app\node_modules\.bin\prisma.cmd" @('migrate', 'status')
+Invoke-Checked curl.exe @('-fsS', '-o', 'NUL', 'https://paste.ad/')
+Invoke-Checked curl.exe @('-sS', '-o', 'NUL', '-w', '%{http_code}\n', "http://$domain/")
+Invoke-Checked curl.exe @('-fsS', '-o', 'NUL', '-w', '%{http_code}\n', "https://$domain/")
+Invoke-Checked curl.exe @('-sS', '-o', 'NUL', '-w', '%{http_code}\n', '-H', 'Content-Type: application/json', '-d', '{}', "https://$domain/api/payments/nowpayments/sandbox/ipn")
+```
+
+Expect `127.0.0.1:3001` as UniProxy's only listener and automatic startup under `NT SERVICE\UniProxyApp`. The `.env` ACL should grant access to Administrators, SYSTEM and UniProxyApp. From another machine, confirm that PASTE.AD responds and that the preview returns an HTTP-to-HTTPS redirect, HTTPS `200` and payment callback `503`. Sign in over HTTPS to verify `/admin`. With a separate customer account, browse the temporary catalog, place an IPv6 test order and verify that payment and fulfillment are unavailable. Check both sites after RDP sign-out and after the next planned reboot.
+
+For `502` or startup failures, check the loopback response, the UniProxyApp logs under `C:\UniProxy\logs\app` and the Windows Application and System logs. For TLS issues, check DNS, port reachability and the existing Caddy logs. For database or sign-in failures, check migration status, PostgreSQL logs and service access to `.env`.
+
+To withdraw the preview, remove the single `import C:/UniProxy/caddy/UniProxy.caddyfile` line, validate and reload Caddy using the previous commands, then stop UniProxyApp and set its startup type to Manual. If the Caddyfile has had no other changes since the deployment, restoring `$caddyBackup` is an alternative to removing the import. Verify `https://paste.ad/` after restoring the configuration.
