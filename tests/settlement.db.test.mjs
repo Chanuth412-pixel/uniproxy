@@ -9,10 +9,13 @@ import * as prismaModule
 import * as serviceModule from "../app/lib/payments/settlement.server.ts";
 import * as policyModule from "../app/lib/payments/settlement-policy.server.ts";
 import * as fulfillmentModule from "../app/lib/fulfillment/worker.server.ts";
+import * as supplierPurchaseModule from "../app/lib/fulfillment/supplier-purchase.server.ts";
 
 const { settleSandboxPayment } = serviceModule.default ?? serviceModule;
 const { assessPaymentForSettlement } = policyModule.default ?? policyModule;
 const { processNextSimulatedFulfillment } = fulfillmentModule.default ?? fulfillmentModule;
+const { prepareSupplierPurchase, dispatchSupplierPurchase, recoverInterruptedSupplierPurchase, reconcileSupplierPurchase } =
+  supplierPurchaseModule.default ?? supplierPurchaseModule;
 
 const { PrismaClient } =
   prismaModule.default ?? prismaModule;
@@ -805,6 +808,7 @@ await assertUnsettled({
       settledPayment.completedAt,
     );
     await verifyWorkerRecovery(database, { order, payment, event });
+    await verifySupplierPurchaseRecovery(database, order.id);
   } finally {
     for (const [key, value] of Object.entries(previous)) {
       if (value === undefined) {
@@ -1099,3 +1103,54 @@ test("simulated fulfillment holds an invalid snapshot for review", async (t) => 
     assert.ok(job.processedAt);
   });
 });
+
+async function verifySupplierPurchaseRecovery(database, orderId) {
+  const purchases = await Promise.all([
+    prepareSupplierPurchase(database, orderId, 2100),
+    prepareSupplierPurchase(database, orderId, 2100),
+  ]);
+  assert.equal(purchases[0].idempotencyKey, `uniproxy-${orderId}`);
+  assert.deepEqual(purchases[0], purchases[1]);
+  await assert.rejects(prepareSupplierPurchase(database, orderId, 2000), /cost limit conflicts/);
+
+  let requests = 0;
+  let recovered = false;
+  let observation = { status: "unknown" };
+  const gateway = {
+    async purchase(input) {
+      requests++;
+      assert.equal(input.idempotencyKey, purchases[0].idempotencyKey);
+      assert.equal(input.maximumCostCents, 2100);
+      const row = await database.supplierPurchase.findUniqueOrThrow({ where: { orderId } });
+      assert.equal(row.status, "DISPATCHING");
+      assert.equal((await recoverInterruptedSupplierPurchase(database, orderId)).count, 0);
+      const later = new Date(Date.now() + 6 * 60_000);
+      assert.equal((await recoverInterruptedSupplierPurchase(database, orderId, later)).count, 1);
+      recovered = true;
+      throw new Error("Mock connection dropped after dispatch");
+    },
+    async lookup(key) {
+      assert.equal(key, purchases[0].idempotencyKey);
+      return observation;
+    },
+  };
+
+  const dispatched = await Promise.all([
+    dispatchSupplierPurchase(database, orderId, gateway),
+    dispatchSupplierPurchase(database, orderId, gateway),
+  ]);
+  assert.equal(requests, 1);
+  assert.equal(recovered, true);
+  assert.equal(dispatched.filter((result) => result?.status === "UNKNOWN").length, 1);
+  assert.ok(dispatched.includes(null));
+  assert.equal(await dispatchSupplierPurchase(database, orderId, gateway), null);
+
+  observation = { status: "confirmed", idempotencyKey: "unrelated", reference: "wrong-reference", costCents: 2000 };
+  assert.deepEqual(await reconcileSupplierPurchase(database, orderId, gateway), { status: "UNKNOWN" });
+  observation = { ...observation, idempotencyKey: purchases[0].idempotencyKey, costCents: 2101 };
+  assert.deepEqual(await reconcileSupplierPurchase(database, orderId, gateway), { status: "UNKNOWN" });
+  observation = { ...observation, reference: `mock-${orderId}`, costCents: 2000 };
+  assert.deepEqual(await reconcileSupplierPurchase(database, orderId, gateway), { status: "CONFIRMED" });
+  assert.equal(await dispatchSupplierPurchase(database, orderId, gateway), null);
+  assert.equal(requests, 1);
+}

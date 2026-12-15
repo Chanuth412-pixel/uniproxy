@@ -268,6 +268,14 @@ enum FulfillmentExecutionMode {
   SIMULATED
 }
 
+enum SupplierPurchaseStatus {
+  READY
+  DISPATCHING
+  UNKNOWN
+  CONFIRMED
+  REJECTED
+}
+
 model OrderFulfillment {
   orderId           String @id @db.Uuid
   paymentId         String @unique @db.Uuid
@@ -276,6 +284,7 @@ model OrderFulfillment {
   order           Order        @relation(fields: [orderId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   payment         Payment      @relation(fields: [paymentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   settlementEvent PaymentEvent @relation(fields: [settlementEventId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  supplierPurchase SupplierPurchase?
 
   status             FulfillmentStatus        @default(QUEUED)
   executionMode      FulfillmentExecutionMode @default(SIMULATED)
@@ -288,4 +297,20 @@ model OrderFulfillment {
   updatedAt DateTime @default(now()) @updatedAt @db.Timestamptz(3)
 
   @@index([status, createdAt])
+}
+
+model SupplierPurchase {
+  orderId          String                 @id @db.Uuid
+  fulfillment      OrderFulfillment       @relation(fields: [orderId], references: [orderId], onDelete: Restrict, onUpdate: Restrict)
+  idempotencyKey   String                 @unique
+  status           SupplierPurchaseStatus @default(READY)
+  maximumCostCents Int
+  requestSnapshot  Json
+  supplierReference String?               @unique
+  actualCostCents  Int?
+  dispatchStartedAt DateTime?             @db.Timestamptz(3)
+  resolvedAt        DateTime?             @db.Timestamptz(3)
+  createdAt         DateTime              @default(now()) @db.Timestamptz(3)
+
+  @@index([status, dispatchStartedAt])
 }

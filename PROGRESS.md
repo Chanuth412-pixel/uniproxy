@@ -16,8 +16,15 @@ Branch `feat/order-fulfillment`. Starting commit `83797d2`. Existing uncommitted
 
 ## Worker CLI
 
+- Commit `395dff0`.
 - Added `npm run fulfillment:worker` with read-only queue count, bounded `--once` mode and continuous `--watch` mode. Watch mode finishes its current transaction before disconnecting and backs off after database failures.
 - Verified dry-run and one-batch execution against `uniproxy_order_test`, plus rejection of conflicting modes and out-of-range limits. Targeted ESLint and TypeScript checks passed.
+
+## Supplier purchase tracking
+
+- Added durable sandbox rehearsal records with immutable requests and cost ceilings, one stable request key per order, a committed dispatch claim and read-only reconciliation for unknown outcomes.
+- Applied the supplier migration to both local test databases. All 29 settlement database tests and TypeScript passed. The mocked gateway test checks duplicate dispatch, an interrupted claim, wrong correlation, a price over the ceiling and valid recovery.
+- Live transport remains blocked on confirmed acquisition costs, spend caps and reliable reconciliation by request key. See `docs/SUPPLIER_FULFILLMENT.md`.
 
 ## Resume
 
