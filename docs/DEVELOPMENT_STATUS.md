@@ -1,5 +1,7 @@
 # Development status
 
+See [current branch progress](../PROGRESS.md) for implementation and verification after Phase 5.3.
+
 ## Phase 5.3
 
 Payment persistence source, a PostgreSQL migration, repository functions and automated tests are prepared. The schema includes Payment, PaymentAttempt, ProviderPayment and PaymentEvent, with environment-aware relationships and integer USD cents.

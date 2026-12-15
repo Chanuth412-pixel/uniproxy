@@ -34,7 +34,9 @@ npm run db:migrate
 npm run db:generate
 ```
 
-For automated database verification, use a disposable PostgreSQL database. Set `DATABASE_URL`, `PAYMENT_TEST_DATABASE_URL` and `ORDER_TEST_DATABASE_URL` to that test database when preparing it. Database test fixtures are inserted and removed by the suites.
+For automated database verification, use disposable PostgreSQL databases. Set `DATABASE_URL` to each target when preparing it. The regular order and payment suites insert and remove their own fixtures.
+
+The current settlement suite uses two isolated databases on `127.0.0.1:5433`. Apply the full migration chain once to `uniproxy_order_test` and once to `uniproxy_settlement_test`, using `DATABASE_URL` for the target each time. Point `PAYMENT_TEST_DATABASE_URL` and `ORDER_TEST_DATABASE_URL` at the first and `SETTLEMENT_TEST_DATABASE_URL` at the second. The concurrent settlement case retains a committed fixture in `uniproxy_settlement_test` because settlement records are durable.
 
 ```powershell
 npm run db:migrate

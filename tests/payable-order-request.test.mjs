@@ -437,6 +437,12 @@ test("simulates a Datacenter purchase with allocation", () => {
     result.purchase.addOnIds,
     ["priority"],
   );
+  assert.throws(() => simulateOrder({ ...order, addOns: [{ id: "unavailable", count: 1, percent: 25 }] }),
+    /Invalid fulfillment snapshot/);
+  assert.throws(() => simulateOrder({ ...order,
+    packageId: "30.1000.100", ipQuantity: 100, countryAllocation: { US: 100 },
+    addOns: [{ id: "concurrency", count: 1, percent: 25 }],
+  }), /Invalid fulfillment snapshot/);
 });
 
 test("simulated fulfillment rejects invalid snapshots", () => {

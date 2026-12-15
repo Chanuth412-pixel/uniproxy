@@ -2,6 +2,7 @@ import "server-only";
 
 import { ipv6TrafficTermDays } from "../catalog/catalog.server";
 import { priceWithMarkup } from "../catalog/pricing";
+import { supplierSnapshot } from "../catalog/supplier-snapshot";
 import {
   getCatProxiesListedPriceBasisCents,
 } from "../supplier/catalog-mapping.server";
@@ -118,7 +119,7 @@ export function validateFulfillmentSnapshot(
   for (const addOn of addOns) {
     if (
       !isRecord(addOn) ||
-      !nonemptyString(addOn.id) ||
+      (addOn.id !== "priority" && addOn.id !== "concurrency" && addOn.id !== "whitelist") ||
       addOn.count !== 1 ||
       addOn.percent !== 25 ||
       addOnIds.includes(addOn.id)
@@ -150,6 +151,7 @@ export function validateFulfillmentSnapshot(
       variantId !== "datacenter" ||
       ![1, 7, 30].includes(durationDays) ||
       !positiveInteger(ipQuantity) ||
+      (addOnIds.includes("concurrency") && ipQuantity < supplierSnapshot.datacenter.highConcurrencyMinimum) ||
       Object.values(allocation).reduce(
         (sum, count) => sum + count,
         0,

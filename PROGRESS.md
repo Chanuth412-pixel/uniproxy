@@ -41,9 +41,16 @@ Branch `feat/order-fulfillment`. Starting commit `83797d2`. Existing uncommitted
 
 ## Production payment preparation
 
+- Commit `1af88c2`.
 - Added an offline preflight for environment-specific credentials and callback configuration. Added a transport guard that rejects production invoice creation before any POST. Existing sandbox checkout, callback and settlement isolation remains in force.
 - All 28 targeted mocked payment, invoice and callback tests passed. The full non-preview suites passed 242 tests, including native pricing and both local test databases.
 - The production receiver and settlement workflow require confirmed costs, operational approval, a provider recovery process and independent verification before activation.
+
+## Reliability and preview verification
+
+- Added a PostgreSQL connection deadline and a loopback readiness endpoint that checks the credential schema. Simulated Datacenter purchases validate allowed add-ons and the high-concurrency IP minimum.
+- Added `npm run test:preview:http`. The HTTP smoke test passes against the optimized build with synthetic customer and admin sessions. It uses an ephemeral loopback port, the isolated order database, disabled payments and the temporary catalog. It removes its own fixtures.
+- Verified all 242 unit and database tests, full ESLint, Next.js production build and the HTTP smoke test. The fulfillment dry-run and offline production preflight also passed with isolated inputs.
 
 ## Resume
 
