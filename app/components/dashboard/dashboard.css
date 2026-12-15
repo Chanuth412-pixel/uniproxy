@@ -266,6 +266,7 @@
 .dash-order-section-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .dash-recent-orders { margin-top: var(--dash-gap); }
 .dash-order-table-wrap { overflow-x: auto; }
+.admin-operations { --dash-inset: var(--surface); display: grid; gap: 16px; }
 .dash-order-pagination { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 9px 13px; border-top: 1px solid var(--border); }
 .dash-order-table { width: 100%; border-collapse: collapse; text-align: left; font-size: .875rem; white-space: nowrap; }
 .dash-order-table th, .dash-order-table td { padding: 9px 13px; border-bottom: 1px solid var(--border); }

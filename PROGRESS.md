@@ -29,8 +29,14 @@ Branch `feat/order-fulfillment`. Starting commit `83797d2`. Existing uncommitted
 
 ## Encrypted credential delivery
 
+- Commit `b4a6fb8`.
 - Added the credential migration to both isolated databases. The simulated worker writes a 24-hour `.invalid` credential atomically when an AES-256-GCM keyring is configured. A customer-only route decrypts it on demand and returns a private attachment. Prior simulations have no credential bundle.
 - TypeScript and all 30 targeted tests passed. Coverage includes atomic rollback of credential writes, owner-only delivery, encrypted storage, key rotation, expiration, authentication of expiration metadata, cross-origin blocking and private response headers.
+
+## Dashboards
+
+- Added fulfillment status, private download actions, sandbox traffic allowances and an admin queue with filters, payment review counters and supplier rehearsal state. Customer and admin queries use separate, minimal projections. Sandbox usage has no live telemetry.
+- Dashboard TypeScript, targeted ESLint and the optimized Next.js build passed. The built HTTP smoke test passed with local customer and administrator sessions, owner-scoped order receipts, the proxy page and the disabled callback.
 
 ## Resume
 

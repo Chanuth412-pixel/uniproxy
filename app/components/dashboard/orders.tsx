@@ -3,12 +3,14 @@ import type { findCustomerOrder, listCustomerOrders } from "../../lib/orders/ord
 import { datacenterLocations } from "../../lib/catalog/locations";
 import { formatTotal } from "../../lib/catalog/pricing";
 import { dashboardLinks } from "./navigation";
+import { CredentialDownload, fulfillmentLabels } from "./proxy-plans";
 
 type OrderSummary = Awaited<ReturnType<typeof listCustomerOrders>>[number];
 type OrderDetails = NonNullable<Awaited<ReturnType<typeof findCustomerOrder>>>;
 
 const orderDate = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" });
 const quantity = new Intl.NumberFormat("en-US");
+const regionName = new Intl.DisplayNames(["en"], { type: "region" });
 const productNames = { DATACENTER: "Datacenter", IPV6: "IPv6" } as const;
 const pricingSources = {
   TEMPORARY_CATALOG: "Temporary catalog",
@@ -20,7 +22,8 @@ function OrderDate({ value }: { value: Date }) {
 }
 
 function OrderStatus({ status }: { status: OrderSummary["status"] }) {
-  return <span className="dash-order-status">{status === "TEST" ? "Test order" : status}</span>;
+  const labels = { TEST: "Test order", AWAITING_PAYMENT: "Awaiting payment", PAID: "Paid" };
+  return <span className="dash-order-status">{labels[status]}</span>;
 }
 
 export function OrderTable({ orders, label }: { orders: OrderSummary[]; label: string }) {
@@ -60,10 +63,12 @@ export function OrderDetailsPanels({ order }: { order: OrderDetails }) {
     return [{ id: option.id, label: option.label, value: option.selection }];
   });
   const allocation = order.countryAllocation;
-  const countries = datacenterLocations.flatMap(({ id, label }) => {
-    const count = allocation && typeof allocation === "object" && !Array.isArray(allocation) ? allocation[id.toUpperCase()] : undefined;
-    return typeof count === "number" && count > 0 ? [{ id, label, count }] : [];
-  });
+  const countries = allocation && typeof allocation === "object" && !Array.isArray(allocation)
+    ? Object.entries(allocation).flatMap(([id, count]) => {
+      if (!/^[A-Z]{2}$/.test(id) || typeof count !== "number" || count <= 0) return [];
+      const label = datacenterLocations.find((location) => location.id.toUpperCase() === id)?.label ?? regionName.of(id);
+      return [{ id, label, count }];
+    }) : [];
   const addOns = Array.isArray(order.addOns) ? order.addOns.flatMap((addon) => {
     if (!addon || typeof addon !== "object" || Array.isArray(addon) || typeof addon.id !== "string" || typeof addon.label !== "string") return [];
     return [{ id: addon.id, label: addon.label }];
@@ -82,11 +87,11 @@ export function OrderDetailsPanels({ order }: { order: OrderDetails }) {
             <div><dt>Created</dt><dd><OrderDate value={order.createdAt} /></dd></div>
             <div><dt>Total</dt><dd>{formatTotal(order.sellingPriceCents)} {order.currency}</dd></div>
             <div><dt>Status</dt><dd><OrderStatus status={order.status} /></dd></div>
+            {order.fulfillment && <div><dt>Sandbox fulfillment</dt><dd>{fulfillmentLabels[order.fulfillment.status]}</dd></div>}
             <div><dt>Pricing source</dt><dd>{pricingSources[order.pricingSource]}</dd></div>
           </dl>
-          {order.status === "TEST"
-            ? <p className="dash-order-note">This is a test order. It will never be charged or fulfilled.</p>
-            : order.pricingSource === "CATPROXIES_LISTED_PRICE" && <p className="dash-order-note">This is a sandbox order. It will never be fulfilled.</p>}
+          {order.status === "TEST" && <p className="dash-order-note">Test orders record your package selection.</p>}
+          <CredentialDownload orderId={order.id} expiresAt={order.fulfillment?.proxyCredential?.expiresAt} />
         </section>
         <section className="surface dash-info-panel" aria-labelledby="order-configuration">
           <h2 id="order-configuration">Package configuration</h2>
