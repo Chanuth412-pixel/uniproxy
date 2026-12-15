@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { randomUUID, createHash } from "node:crypto";
+import { randomUUID, createHash, randomBytes } from "node:crypto";
 import { PrismaPg } from "@prisma/adapter-pg";
 
 import * as prismaModule
@@ -10,12 +10,14 @@ import * as serviceModule from "../app/lib/payments/settlement.server.ts";
 import * as policyModule from "../app/lib/payments/settlement-policy.server.ts";
 import * as fulfillmentModule from "../app/lib/fulfillment/worker.server.ts";
 import * as supplierPurchaseModule from "../app/lib/fulfillment/supplier-purchase.server.ts";
+import * as credentialsModule from "../app/lib/fulfillment/proxy-credentials.server.ts";
 
 const { settleSandboxPayment } = serviceModule.default ?? serviceModule;
 const { assessPaymentForSettlement } = policyModule.default ?? policyModule;
 const { processNextSimulatedFulfillment } = fulfillmentModule.default ?? fulfillmentModule;
 const { prepareSupplierPurchase, dispatchSupplierPurchase, recoverInterruptedSupplierPurchase, reconcileSupplierPurchase } =
   supplierPurchaseModule.default ?? supplierPurchaseModule;
+const { readCustomerProxyCredential } = credentialsModule.default ?? credentialsModule;
 
 const { PrismaClient } =
   prismaModule.default ?? prismaModule;
@@ -641,6 +643,8 @@ test("concurrent settlement commits exactly once", async (t) => {
     NOWPAYMENTS_SANDBOX_API_KEY: "mock-key",
     NOWPAYMENTS_PRODUCTION_API_KEY: "mock-production-key",
     NOWPAYMENTS_REQUEST_TIMEOUT_MS: "10000",
+    UNIPROXY_PROXY_CREDENTIAL_KEY_ID: "test-key",
+    UNIPROXY_PROXY_CREDENTIAL_KEYS: JSON.stringify({ "test-key": randomBytes(32).toString("hex") }),
   };
 
   const previous = Object.fromEntries(
@@ -808,6 +812,7 @@ await assertUnsettled({
       settledPayment.completedAt,
     );
     await verifyWorkerRecovery(database, { order, payment, event });
+    await verifyCredentialDelivery(database, order);
     await verifySupplierPurchaseRecovery(database, order.id);
   } finally {
     for (const [key, value] of Object.entries(previous)) {
@@ -1049,6 +1054,7 @@ async function verifyWorkerRecovery(database, { order, payment, event }) {
     };
     await assert.rejects(processNextSimulatedFulfillment(failingWorker), (error) => error === interrupted);
     await assertQueuedFulfillment({ tx: database, order, payment, event });
+    assert.equal(await database.proxyCredential.count({ where: { orderId: order.id } }), 0);
 
     let backendTerminated = false;
     const disconnectedWorker = {
@@ -1066,6 +1072,7 @@ async function verifyWorkerRecovery(database, { order, payment, event }) {
     await assert.rejects(processNextSimulatedFulfillment(disconnectedWorker));
     assert.equal(backendTerminated, true);
     await assertQueuedFulfillment({ tx: database, order, payment, event });
+    assert.equal(await database.proxyCredential.count({ where: { orderId: order.id } }), 0);
 
     const results = await Promise.all([
       processNextSimulatedFulfillment(database),
@@ -1153,4 +1160,44 @@ async function verifySupplierPurchaseRecovery(database, orderId) {
   assert.deepEqual(await reconcileSupplierPurchase(database, orderId, gateway), { status: "CONFIRMED" });
   assert.equal(await dispatchSupplierPurchase(database, orderId, gateway), null);
   assert.equal(requests, 1);
+}
+
+async function verifyCredentialDelivery(database, order) {
+  const customer = { id: order.customerId, role: "CUSTOMER" };
+  const envelope = await database.proxyCredential.findUniqueOrThrow({ where: { orderId: order.id } });
+  const delivery = await readCustomerProxyCredential(database, customer, order.id);
+  assert.equal(delivery.environment, "sandbox");
+  assert.equal(delivery.proxy.host, "proxy.uniproxy.invalid");
+  assert.match(delivery.proxy.username, /^[a-f0-9]{24}$/);
+  assert.match(delivery.proxy.password, /^[a-f0-9]{48}$/);
+  assert.equal(envelope.keyId, "test-key");
+  assert.equal(Buffer.from(envelope.ciphertext).includes(delivery.proxy.password), false);
+  assert.equal(await readCustomerProxyCredential(database, { ...customer, id: randomUUID() }, order.id), null);
+  assert.equal(await readCustomerProxyCredential(database, { ...customer, role: "ADMIN" }, order.id), null);
+  assert.equal(await readCustomerProxyCredential(database, customer, randomUUID()), null);
+
+  const originalKeyId = process.env.UNIPROXY_PROXY_CREDENTIAL_KEY_ID;
+  const originalKeys = process.env.UNIPROXY_PROXY_CREDENTIAL_KEYS;
+  const rotatedKeys = { ...JSON.parse(originalKeys), next: randomBytes(32).toString("hex") };
+  try {
+    process.env.UNIPROXY_PROXY_CREDENTIAL_KEY_ID = "next";
+    process.env.UNIPROXY_PROXY_CREDENTIAL_KEYS = JSON.stringify(rotatedKeys);
+    assert.deepEqual(await readCustomerProxyCredential(database, customer, order.id), delivery);
+
+    delete rotatedKeys[originalKeyId];
+    process.env.UNIPROXY_PROXY_CREDENTIAL_KEYS = JSON.stringify(rotatedKeys);
+    await assert.rejects(readCustomerProxyCredential(database, customer, order.id), /credentials are temporarily unavailable/);
+  } finally {
+    process.env.UNIPROXY_PROXY_CREDENTIAL_KEY_ID = originalKeyId;
+    process.env.UNIPROXY_PROXY_CREDENTIAL_KEYS = originalKeys;
+  }
+
+  const altered = { proxyCredential: { findFirst: async () => ({ ...envelope, expiresAt: new Date(envelope.expiresAt.getTime() + 1) }) } };
+  await assert.rejects(readCustomerProxyCredential(altered, customer, order.id), /credentials are temporarily unavailable/);
+  await database.$transaction(async (tx) => {
+    await tx.proxyCredential.update({
+      where: { orderId: order.id }, data: { createdAt: new Date(0), expiresAt: new Date(1) },
+    });
+    assert.equal(await readCustomerProxyCredential(tx, customer, order.id), null);
+  });
 }

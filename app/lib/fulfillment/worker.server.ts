@@ -4,6 +4,7 @@ import type {
   Prisma,
   PrismaClient,
 } from "../../generated/prisma/client";
+import { saveSimulatedProxyCredential } from "./proxy-credentials.server";
 
 import {
   simulateSupplierPurchase,
@@ -105,6 +106,7 @@ export async function processNextSimulatedFulfillment(
 
     // Persist the simulated purchase result.
 
+    const now = new Date();
     await tx.orderFulfillment.update({
       where: {
         orderId: job.orderId,
@@ -112,10 +114,11 @@ export async function processNextSimulatedFulfillment(
       data: {
         status: "COMPLETED",
         simulatedReference,
-        processedAt: new Date(),
+        processedAt: now,
       },
     });
 
+    await saveSimulatedProxyCredential(tx, job.orderId, now);
     return {
       status: "completed" as const,
       orderId: job.orderId,

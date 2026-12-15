@@ -285,6 +285,7 @@ model OrderFulfillment {
   payment         Payment      @relation(fields: [paymentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   settlementEvent PaymentEvent @relation(fields: [settlementEventId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   supplierPurchase SupplierPurchase?
+  proxyCredential   ProxyCredential?
 
   status             FulfillmentStatus        @default(QUEUED)
   executionMode      FulfillmentExecutionMode @default(SIMULATED)
@@ -313,4 +314,15 @@ model SupplierPurchase {
   createdAt         DateTime              @default(now()) @db.Timestamptz(3)
 
   @@index([status, dispatchStartedAt])
+}
+
+model ProxyCredential {
+  orderId     String           @id @db.Uuid
+  fulfillment OrderFulfillment @relation(fields: [orderId], references: [orderId], onDelete: Restrict, onUpdate: Restrict)
+  keyId       String           @db.VarChar(32)
+  nonce       Bytes
+  ciphertext  Bytes
+  tag         Bytes
+  createdAt   DateTime         @default(now()) @db.Timestamptz(3)
+  expiresAt   DateTime         @db.Timestamptz(3)
 }
