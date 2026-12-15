@@ -130,6 +130,7 @@ model Order {
   requestFingerprint    String              @db.Char(64)
   createdAt             DateTime            @default(now()) @db.Timestamptz(3)
   updatedAt             DateTime            @default(now()) @updatedAt @db.Timestamptz(3)
+  fulfillment           OrderFulfillment?
 
   @@unique([customerId, idempotencyKey])
   @@index([customerId, createdAt(sort: Desc), id(sort: Desc)])
@@ -174,6 +175,7 @@ model Payment {
   attempts            PaymentAttempt[]
   settlementEventId   String?            @unique @db.Uuid
   settlementEvent     PaymentEvent?      @relation("SettlementEvidence", fields: [settlementEventId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  fulfillment         OrderFulfillment?
 
   @@unique([id, environment])
   @@unique([customerId, environment, idempotencyKey])
@@ -248,9 +250,37 @@ model PaymentEvent {
   receivedAt              DateTime           @default(now()) @db.Timestamptz(3)
   processedAt             DateTime?          @db.Timestamptz(3)
   settledPayment          Payment?           @relation("SettlementEvidence")
+  fulfillment             OrderFulfillment?
 
   @@unique([environment, source, payloadHash])
   @@index([processingStatus, receivedAt])
   @@index([environment, providerPaymentId])
   @@index([providerPaymentRecordId, environment, providerPaymentId], map: "PaymentEvent_provider_payment_idx")
+}
+
+enum FulfillmentStatus {
+  QUEUED
+}
+
+enum FulfillmentExecutionMode {
+  SIMULATED
+}
+
+model OrderFulfillment {
+  orderId           String @id @db.Uuid
+  paymentId         String @unique @db.Uuid
+  settlementEventId String @unique @db.Uuid
+
+  order           Order        @relation(fields: [orderId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  payment         Payment      @relation(fields: [paymentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  settlementEvent PaymentEvent @relation(fields: [settlementEventId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  status           FulfillmentStatus        @default(QUEUED)
+  executionMode    FulfillmentExecutionMode @default(SIMULATED)
+  purchaseSnapshot Json
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @default(now()) @updatedAt @db.Timestamptz(3)
+
+  @@index([status, createdAt])
 }

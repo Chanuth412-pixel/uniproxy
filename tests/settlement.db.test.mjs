@@ -430,6 +430,42 @@ async function withServiceFixture(t, run, options = {}) {
     }
   }
 }
+async function assertQueuedFulfillment(ctx) {
+  const job = await ctx.tx.orderFulfillment.findUniqueOrThrow({
+    where: { orderId: ctx.order.id },
+  });
+
+  assert.equal(job.orderId, ctx.order.id);
+  assert.equal(job.paymentId, ctx.payment.id);
+  assert.equal(job.settlementEventId, ctx.event.id);
+  assert.equal(job.status, "QUEUED");
+  assert.equal(job.executionMode, "SIMULATED");
+
+  assert.deepEqual(job.purchaseSnapshot, {
+    supplierPackageId: ctx.order.supplierPackageId,
+    packageId: ctx.order.packageId,
+    productType: ctx.order.productType,
+    configuration: ctx.order.configuration,
+    durationDays: ctx.order.durationDays,
+    bandwidthGb: ctx.order.bandwidthGb,
+    ipQuantity: ctx.order.ipQuantity,
+    countryAllocation: ctx.order.countryAllocation,
+    addOns: ctx.order.addOns,
+    catalogBasePriceCents: ctx.order.catalogBasePriceCents,
+    markupPercent: ctx.order.markupPercent.toString(),
+    sellingPriceCents: ctx.order.sellingPriceCents,
+    currency: ctx.order.currency,
+    pricingSource: ctx.order.pricingSource,
+  });
+
+  const count = await ctx.tx.orderFulfillment.count({
+    where: { orderId: ctx.order.id },
+  });
+
+  assert.equal(count, 1);
+
+  return job;
+}
 
 async function assertUnsettled(ctx) {
   const payment = await ctx.tx.payment.findUniqueOrThrow({
@@ -452,6 +488,11 @@ async function assertUnsettled(ctx) {
   assert.equal(provider.completedAt, null);
   assert.equal(event.processingStatus, "PENDING");
   assert.equal(event.processedAt, null);
+  const fulfillmentCount = await ctx.tx.orderFulfillment.count({
+  where: { orderId: ctx.order.id },
+});
+
+assert.equal(fulfillmentCount, 0);
 }
 
 test("settlement service marks a valid payment and order as paid", async (t) => {
@@ -483,17 +524,37 @@ test("settlement service marks a valid payment and order as paid", async (t) => 
     assert.equal(provider.providerStatus, "finished");
     assert.equal(event.processingStatus, "PROCESSED");
     assert.ok(event.processedAt);
+
+    await assertQueuedFulfillment(ctx);
   });
 });
 
 test("settlement service handles repeated submissions", async (t) => {
   await withServiceFixture(t, async (ctx) => {
-    const first = await settleSandboxPayment(ctx.database, ctx.event.id);
-    const second = await settleSandboxPayment(ctx.database, ctx.event.id);
+    const first = await settleSandboxPayment(
+      ctx.database,
+      ctx.event.id,
+    );
+
+    const firstJob = await assertQueuedFulfillment(ctx);
+
+    const second = await settleSandboxPayment(
+      ctx.database,
+      ctx.event.id,
+    );
+
     assert.equal(first.status, "settled");
+
     assert.deepEqual(second, {
-      status: "already_settled", paymentId: ctx.payment.id, orderId: ctx.order.id,
+      status: "already_settled",
+      paymentId: ctx.payment.id,
+      orderId: ctx.order.id,
     });
+
+    const secondJob = await assertQueuedFulfillment(ctx);
+
+    assert.deepEqual(secondJob, firstJob);
+
     await ctx.tx.$executeRaw`SET CONSTRAINTS ALL IMMEDIATE`;
   });
 });
@@ -624,6 +685,45 @@ test("concurrent settlement commits exactly once", async (t) => {
     );
 
     // Start two independent settlement requests.
+    // Force a failure after inserting a fulfillment job.
+// The real database transaction must roll back every write.
+
+const enqueueFailure = new Error("Injected fulfillment failure");
+
+const failingDatabase = {
+  paymentEvent: database.paymentEvent,
+
+  async $transaction(callback, config) {
+    return database.$transaction(async (tx) => {
+      return callback({
+        paymentEvent: tx.paymentEvent,
+        providerPayment: tx.providerPayment,
+        payment: tx.payment,
+        order: tx.order,
+
+        orderFulfillment: {
+          async create(args) {
+            await tx.orderFulfillment.create(args);
+            throw enqueueFailure;
+          },
+        },
+      });
+    }, config);
+  },
+};
+
+await assert.rejects(
+  settleSandboxPayment(failingDatabase, event.id),
+  (error) => error === enqueueFailure,
+);
+
+await assertUnsettled({
+  tx: database,
+  order,
+  payment,
+  provider,
+  event,
+});
     const results = await Promise.allSettled([
       settleSandboxPayment(database, event.id),
       settleSandboxPayment(database, event.id),
@@ -680,6 +780,13 @@ test("concurrent settlement commits exactly once", async (t) => {
     );
 
     assert.equal(retry.status, "already_settled");
+
+    await assertQueuedFulfillment({
+  tx: database,
+  order,
+  payment,
+  event,
+});
 
     const finalPayment =
       await database.payment.findUniqueOrThrow({
@@ -764,4 +871,147 @@ test("supplier pricing rejects production orders", async () => {
     }),
     /Order_supplier_pricing_check/,
   );
+});
+test("fulfillment rejects an unpaid order", async () => {
+  await assert.rejects(
+    withDatabase(async (tx) => {
+      const order = await createOrder(tx);
+
+      const { payment, event } =
+        await createEvidence(tx, order);
+
+      await tx.orderFulfillment.create({
+        data: {
+          orderId: order.id,
+          paymentId: payment.id,
+          settlementEventId: event.id,
+          purchaseSnapshot: {},
+        },
+      });
+    }),
+    /Fulfillment requires matching settled sandbox payment/,
+  );
+});
+test("fulfillment rejects an unrelated payment", async () => {
+  await assert.rejects(
+    withDatabase(async (tx) => {
+      const order = await createOrder(tx);
+
+      const { payment, event } =
+        await createEvidence(tx, order);
+
+      await succeedPayment(tx, payment, event);
+      await markPaid(tx, order);
+
+      const otherOrder = await createOrder(tx);
+
+      const otherEvidence =
+        await createEvidence(tx, otherOrder);
+
+      await tx.orderFulfillment.create({
+        data: {
+          orderId: order.id,
+          paymentId: otherEvidence.payment.id,
+          settlementEventId: event.id,
+          purchaseSnapshot: {},
+        },
+      });
+    }),
+    /Fulfillment requires matching settled sandbox payment/,
+  );
+});
+test("fulfillment rejects unrelated settlement evidence", async () => {
+  await assert.rejects(
+    withDatabase(async (tx) => {
+      const order = await createOrder(tx);
+
+      const { payment, event } =
+        await createEvidence(tx, order);
+
+      await succeedPayment(tx, payment, event);
+      await markPaid(tx, order);
+
+      const otherOrder = await createOrder(tx);
+
+      const otherEvidence =
+        await createEvidence(tx, otherOrder);
+
+      await tx.orderFulfillment.create({
+        data: {
+          orderId: order.id,
+          paymentId: payment.id,
+          settlementEventId: otherEvidence.event.id,
+          purchaseSnapshot: {},
+        },
+      });
+    }),
+    /Fulfillment requires matching settled sandbox payment/,
+  );
+});
+test("fulfillment protects the purchase snapshot", async (t) => {
+  await assert.rejects(
+    withServiceFixture(t, async (ctx) => {
+      const result = await settleSandboxPayment(
+        ctx.database,
+        ctx.event.id,
+      );
+
+      assert.equal(result.status, "settled");
+
+      await assertQueuedFulfillment(ctx);
+
+      await ctx.tx.orderFulfillment.update({
+        where: { orderId: ctx.order.id },
+        data: {
+          purchaseSnapshot: {
+            packageId: "manipulated-package",
+          },
+        },
+      });
+    }),
+    /Fulfillment identity is immutable/,
+  );
+});
+test("fulfillment does not backfill previously paid orders", async (t) => {
+  await withServiceFixture(t, async (ctx) => {
+    await ctx.tx.providerPayment.update({
+      where: { id: ctx.provider.id },
+      data: {
+        verificationStatus: "VERIFIED",
+        lastVerifiedAt: new Date(),
+        completedAt: new Date(),
+      },
+    });
+
+    await ctx.tx.paymentEvent.update({
+      where: { id: ctx.event.id },
+      data: {
+        processingStatus: "PROCESSED",
+        processedAt: new Date(),
+      },
+    });
+
+    await succeedPayment(
+      ctx.tx,
+      ctx.payment,
+      ctx.event,
+    );
+
+    await markPaid(ctx.tx, ctx.order);
+
+    const result = await settleSandboxPayment(
+      ctx.database,
+      ctx.event.id,
+    );
+
+    assert.equal(result.status, "already_settled");
+
+    const count = await ctx.tx.orderFulfillment.count({
+      where: { orderId: ctx.order.id },
+    });
+
+    assert.equal(count, 0);
+
+    await ctx.tx.$executeRaw`SET CONSTRAINTS ALL IMMEDIATE`;
+  });
 });
