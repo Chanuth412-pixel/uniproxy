@@ -1,0 +1,18 @@
+<service>
+  <id>UniProxyFulfillment</id>
+  <name>UniProxy Simulated Fulfillment</name>
+  <description>Processes the UniProxy sandbox fulfillment queue with the local simulator.</description>
+  <executable>C:\Program Files\nodejs\node.exe</executable>
+  <arguments>"%BASE%\..\app\node_modules\tsx\dist\cli.mjs" --tsconfig tests/tsconfig.orders.json --env-file-if-exists=.env scripts/process-fulfillment.ts --watch</arguments>
+  <workingdirectory>%BASE%\..\app</workingdirectory>
+  <env name="NODE_ENV" value="production" />
+  <startmode>Manual</startmode>
+  <depend>postgresql-x64-17</depend>
+  <stoptimeout>20 sec</stoptimeout>
+  <onfailure action="restart" delay="10 sec" />
+  <logpath>%BASE%\..\logs\fulfillment</logpath>
+  <log mode="roll-by-size">
+    <sizeThreshold>10240</sizeThreshold>
+    <keepFiles>5</keepFiles>
+  </log>
+</service>

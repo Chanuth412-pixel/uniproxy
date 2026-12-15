@@ -48,12 +48,44 @@ Branch `feat/order-fulfillment`. Starting commit `83797d2`. Existing uncommitted
 
 ## Reliability and preview verification
 
+- Commit `9b5edf2`.
 - Added a PostgreSQL connection deadline and a loopback readiness endpoint that checks the credential schema. Simulated Datacenter purchases validate allowed add-ons and the high-concurrency IP minimum.
 - Added `npm run test:preview:http`. The HTTP smoke test passes against the optimized build with synthetic customer and admin sessions. It uses an ephemeral loopback port, the isolated order database, disabled payments and the temporary catalog. It removes its own fixtures.
 - Verified all 242 unit and database tests, full ESLint, Next.js production build and the HTTP smoke test. The fulfillment dry-run and offline production preflight also passed with isolated inputs.
 
+## Windows Server deployment preparation
+
+- Added a Manual-mode WinSW service for simulated fulfillment, a staging script and a loopback readiness probe. The Caddy template blocks the readiness endpoint from public traffic. The runbook covers isolated rehearsal, service permissions, monitoring and rollback coordination.
+- Locally parsed the PowerShell and XML files. Verified staging and refusal to overwrite an existing service configuration. Verified the readiness probe with both ready and unavailable loopback responses. Caddy validation and WinSW installation require the target binaries and an isolated Windows Server rehearsal environment.
+
+## Remaining work and blockers
+
+- Live supplier purchasing requires confirmed acquisition costs and fees, a supplier-enforced price ceiling, and durable provider correlation and lookup. The branch prepares the protocol using simulations and a mock gateway.
+- Production checkout and settlement require a production callback receiver, a validated settlement and refund policy, and independent verification. Production invoice creation is locked in code.
+- Proxy telemetry requires a live service data source. The sandbox dashboard displays the accepted allowance.
+- Windows Server service installation and Caddy validation remain pending for a separate authorized rehearsal. Changes are local to this branch.
+
 ## Resume
 
-1. Point `ORDER_TEST_DATABASE_URL` and `PAYMENT_TEST_DATABASE_URL` at `uniproxy_order_test` on `127.0.0.1:5433`. Point `SETTLEMENT_TEST_DATABASE_URL` at `uniproxy_settlement_test` on the same server. Use credentials for the disposable local databases.
-2. Run `npm run test:auth`, `npm run test:orders:db`, `npm run test:orders:payable` and `npm run test:payments:settlement:db`. Run `npm run test:pricing` with Node's native TypeScript support.
-3. Finish simulated fulfillment verification, add the worker CLI and background loop, then prepare supplier tracking, encrypted delivery, dashboards, production payment readiness and Windows Server deployment assets. Keep provider operations mocked during verification.
+Set `ORDER_TEST_DATABASE_URL` and `PAYMENT_TEST_DATABASE_URL` to `uniproxy_order_test` on `127.0.0.1:5433`. Set `SETTLEMENT_TEST_DATABASE_URL` to `uniproxy_settlement_test` on the same local server. Use the disposable database role. Both databases were verified up to date with 11 migrations.
+
+```powershell
+$env:DATABASE_URL = $env:SETTLEMENT_TEST_DATABASE_URL
+npm.cmd run db:migrate
+$env:DATABASE_URL = $env:ORDER_TEST_DATABASE_URL
+npm.cmd run db:migrate
+npm.cmd run db:generate
+npm.cmd run test:orders:db
+npm.cmd run test:orders:payable
+npm.cmd run test:payments:settlement:db
+npm.cmd run test:pricing
+$env:UNIPROXY_CATALOG_SOURCE = 'temporary'
+$env:NOWPAYMENTS_ENABLED = 'false'
+$env:UNIPROXY_SANDBOX_CHECKOUT_ENABLED = 'false'
+$env:NEXT_TELEMETRY_DISABLED = '1'
+npm.cmd run build
+npm.cmd run test:preview:http
+npm.cmd run fulfillment:worker -- --dry-run
+```
+
+For the next integration milestone, review `docs/SUPPLIER_FULFILLMENT.md` to resolve supplier correlation and cost prerequisites. Keep external calls mocked during verification. For the isolated Windows rehearsal, follow `docs/RDP_DEPLOYMENT.md` and run `deploy/windows/Test-Preview.ps1` after launching the staged build.
