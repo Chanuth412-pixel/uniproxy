@@ -260,6 +260,8 @@ model PaymentEvent {
 
 enum FulfillmentStatus {
   QUEUED
+  COMPLETED
+  REVIEW_REQUIRED
 }
 
 enum FulfillmentExecutionMode {
@@ -275,9 +277,12 @@ model OrderFulfillment {
   payment         Payment      @relation(fields: [paymentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   settlementEvent PaymentEvent @relation(fields: [settlementEventId], references: [id], onDelete: Restrict, onUpdate: Restrict)
 
-  status           FulfillmentStatus        @default(QUEUED)
-  executionMode    FulfillmentExecutionMode @default(SIMULATED)
-  purchaseSnapshot Json
+  status             FulfillmentStatus        @default(QUEUED)
+  executionMode      FulfillmentExecutionMode @default(SIMULATED)
+  purchaseSnapshot   Json
+  simulatedReference String?                  @unique
+  processedAt        DateTime?                @db.Timestamptz(3)
+  failureCode        String?
 
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @default(now()) @updatedAt @db.Timestamptz(3)

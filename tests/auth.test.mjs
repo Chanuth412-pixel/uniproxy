@@ -234,6 +234,7 @@ test("test checkout refuses to save or replay an order after an account switch",
 
   stubModule(context, "../app/lib/auth/authorization.server.ts", { requireUser: async () => currentUser });
   stubModule(context, "../app/lib/catalog/catalog.server.ts", {});
+  stubModule(context, "../app/lib/catalog/catalog-source.server.ts", { readCatalogSource: () => "temporary" });
   stubModule(context, "next/cache", { revalidatePath: () => {} });
   stubModule(context, "../app/lib/db.server.ts", {
     getDatabase: () => {

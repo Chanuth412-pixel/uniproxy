@@ -1,0 +1,9 @@
+BEGIN;
+
+ALTER TYPE "FulfillmentStatus"
+ADD VALUE 'COMPLETED';
+
+ALTER TYPE "FulfillmentStatus"
+ADD VALUE 'REVIEW_REQUIRED';
+
+COMMIT;
