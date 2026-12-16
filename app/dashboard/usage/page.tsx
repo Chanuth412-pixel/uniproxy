@@ -13,7 +13,7 @@ async function PlanAllowances({ user }: { user: DashboardUser }) {
     <section className="surface" aria-labelledby="plan-allowances">
       <h2 className="dash-record-heading" id="plan-allowances">Traffic allowances</h2>
       {plans.length ? <ProxyPlanTable plans={plans} showAllowance /> : (
-        <DashboardEmptyState icon={dashboardLinks.usage.icon} title="No sandbox plans yet" heading="h3"
+        <DashboardEmptyState title="No sandbox plans yet" heading="h3"
           action={{ href: dashboardLinks.proxies.href, label: "View proxy plans" }}>
           Plan allowances appear here after sandbox payment settles.
         </DashboardEmptyState>

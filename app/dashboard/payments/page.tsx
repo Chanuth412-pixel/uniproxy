@@ -14,7 +14,7 @@ async function PaymentHistory({ customer }: { customer: DashboardUser }) {
     <section className="surface" aria-labelledby="payment-history-heading">
       <h2 id="payment-history-heading" className="dash-record-heading">Sandbox payment history</h2>
       {payments.length ? <PaymentTable payments={payments} /> : (
-        <DashboardEmptyState icon={dashboardLinks.payments.icon} title="No invoices yet" heading="h3"
+        <DashboardEmptyState title="No invoices yet" heading="h3"
           action={{ href: dashboardLinks.orders.href, label: "View order history" }}>
           {customer.role === "CUSTOMER" ? "Sandbox order payments will appear here." : "Payment history is available to customer accounts."}
         </DashboardEmptyState>
@@ -26,7 +26,7 @@ async function PaymentHistory({ customer }: { customer: DashboardUser }) {
 export default function PaymentHistoryPage() {
   return (
     <>
-      <DashboardHeading title={dashboardLinks.payments.label} description="Review payments for your UniProxy orders." />
+      <DashboardHeading title={dashboardLinks.payments.label} />
       <DashboardContent render={(customer) => <PaymentHistory customer={customer} />} />
     </>
   );

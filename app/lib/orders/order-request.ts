@@ -68,7 +68,7 @@ export function readOrderRequest(form: FormData, countrySource: "temporary" | "s
 export function validateOrderSelection<Source extends CatalogPricingSource>(request: OrderRequest, catalog: Catalog<Source>) {
   const product = catalog.getAvailableProduct(request.product);
   const selection = product && resolveCheckoutSelection(product, request.selection);
-  if (!selection) return { error: "This package or its add-ons are unavailable. Return to Purchase Plans to choose another package." };
+  if (!selection) return { error: "This package or its add-ons are unavailable. Go back to Buy proxies to choose another package." };
 
   const { variant, offer, quote } = selection;
   const pricing = catalog.getOrderCatalogPricing(request.product, variant.id, offer.id);

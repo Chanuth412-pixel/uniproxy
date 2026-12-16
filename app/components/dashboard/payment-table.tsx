@@ -38,7 +38,7 @@ export function PaymentTable({ payments }: { payments: Payment[] }) {
               <tr key={payment.id}>
                 <th scope="row">{order.reference}</th>
                 <td className="dash-order-price">{`${formatTotal(payment.expectedAmountCents)} ${payment.currency}`}</td>
-                <td><span className="dash-order-status">{paymentStatuses[payment.status]}</span></td>
+                <td><span className="dash-order-status" data-status={payment.status}>{paymentStatuses[payment.status]}</span></td>
                 <td>{attempt ? invoiceStatuses[attempt.creationStatus] : "No invoice"}</td>
                 <td><time dateTime={payment.createdAt.toISOString()}>{`${paymentDate.format(payment.createdAt)} UTC`}</time></td>
                 <td>{resumeUrl && <a className="dash-order-link" href={resumeUrl} referrerPolicy="no-referrer"

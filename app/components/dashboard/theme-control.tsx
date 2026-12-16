@@ -1,14 +1,12 @@
 "use client";
 
-import { Icon } from "../ui";
-import { toggleColorTheme } from "../theme";
+import { toggleDashboardTheme } from "../theme";
 
-export function ThemeControl({ compact = false }: { compact?: boolean }) {
+export function ThemeControl({ variant = "button" }: { variant?: "button" | "menu" }) {
   return (
-    <button type="button" className={compact ? "icon-button dash-theme" : "button button--secondary dash-theme"}
-      aria-label={compact ? "Toggle color theme" : undefined} onClick={toggleColorTheme}>
-      <Icon name="sun" className="theme-sun" /><Icon name="moon" className="theme-moon" />
-      {!compact && <><span className="theme-sun">Use light theme</span><span className="theme-moon">Use dark theme</span></>}
+    <button type="button" className={variant === "menu" ? "dash-menu-item dash-theme" : "button button--secondary dash-theme"}
+      onClick={toggleDashboardTheme}>
+      <span className="theme-to-dark">Use dark theme</span><span className="theme-to-light">Use light theme</span>
     </button>
   );
 }

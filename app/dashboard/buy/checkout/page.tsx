@@ -27,7 +27,7 @@ async function DashboardCheckoutSelection({ searchParams, customerId }: Checkout
   if (!catalog.catalog) {
     return (
       <section className="surface">
-        <DashboardEmptyState icon="cart" title="Live catalog unavailable" action={{ href: buy, label: "Back to plans" }}>
+        <DashboardEmptyState title="Live catalog unavailable" action={{ href: buy, label: "Back to plans" }}>
           The live supplier catalog is unavailable or stale. Temporary packages are not substituted.
         </DashboardEmptyState>
       </section>
@@ -38,7 +38,7 @@ async function DashboardCheckoutSelection({ searchParams, customerId }: Checkout
   if (!context) {
     return (
       <section className="surface">
-        <DashboardEmptyState icon="cart" title={query.size ? "This selection is unavailable" : "Choose a package first"}
+        <DashboardEmptyState title={query.size ? "This selection is unavailable" : "Choose a package first"}
           action={{ href: buy, label: "Browse plans" }}>
           Choose a current Datacenter or IPv6 package to preview its estimated price.
         </DashboardEmptyState>
@@ -106,7 +106,7 @@ async function DashboardCheckoutSelection({ searchParams, customerId }: Checkout
 export default function DashboardCheckoutPage({ searchParams }: CheckoutProps) {
   return (
     <>
-      <DashboardHeading title="Checkout Preview" description="Review your selected plan, options and estimated total." />
+      <DashboardHeading title="Checkout preview" description="Review your selected plan, options and estimated total." />
       <DashboardContent render={(user) => <DashboardCheckoutSelection searchParams={searchParams}
         customerId={user.role === "CUSTOMER" ? user.id : null} />} />
     </>

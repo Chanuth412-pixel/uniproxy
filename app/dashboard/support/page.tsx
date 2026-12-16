@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { DashboardContent, DashboardHeading } from "../../components/dashboard/dashboard-page";
 import { dashboardLinks } from "../../components/dashboard/navigation";
 import { contactEmail, contactHref } from "../../components/home/content";
-import { ButtonLink, Icon, IconTile } from "../../components/ui";
+import { ButtonLink, Icon } from "../../components/ui";
 
 export const metadata: Metadata = { title: dashboardLinks.support.label };
 
@@ -17,12 +17,12 @@ function SupportContent() {
     <>
       <div className="dash-panel-grid">
         <section className="surface dash-info-panel" aria-labelledby="dash-support-email">
-          <div className="dash-info-heading"><IconTile icon="mail" /><h2 id="dash-support-email">Email support</h2></div>
+          <h2 id="dash-support-email">Email support</h2>
           <p>Send your question to {contactEmail}. Include the proxy type and error message with credentials removed.</p>
           <ButtonLink href={contactHref}>Email UniProxy</ButtonLink>
         </section>
         <section className="surface dash-info-panel" aria-labelledby="dash-support-guide">
-          <div className="dash-info-heading"><IconTile icon="book" /><h2 id="dash-support-guide">Setup guide</h2></div>
+          <h2 id="dash-support-guide">Setup guide</h2>
           <p>See how to configure and verify a proxy connection.</p>
           <ButtonLink href="/#quick-start" variant="secondary">Read the quick start</ButtonLink>
         </section>
@@ -43,7 +43,7 @@ function SupportContent() {
 export default function SupportPage() {
   return (
     <>
-      <DashboardHeading title={dashboardLinks.support.label} description="Get help with plans, proxy setup and your UniProxy account." />
+      <DashboardHeading title={dashboardLinks.support.label} />
       <DashboardContent render={SupportContent} />
     </>
   );

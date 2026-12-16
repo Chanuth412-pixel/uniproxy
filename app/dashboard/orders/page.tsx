@@ -28,7 +28,7 @@ async function OrderHistory({ customerId, searchParams }: OrderHistoryProps & { 
           )}
         </>
       ) : (
-        <DashboardEmptyState icon="receipt" title={page ? "No orders yet" : "This page of orders is unavailable"} heading="h3"
+        <DashboardEmptyState title={page ? "No orders yet" : "This page of orders is unavailable"} heading="h3"
           action={page ? { href: dashboardLinks.buy.href, label: "Browse plans" } : { href: ordersHref, label: "Back to newest orders" }}>
           {page ? "Orders will appear here after you place them." : "Return to the newest orders to continue browsing."}
         </DashboardEmptyState>
@@ -40,7 +40,7 @@ async function OrderHistory({ customerId, searchParams }: OrderHistoryProps & { 
 export default function OrderHistoryPage({ searchParams }: OrderHistoryProps) {
   return (
     <>
-      <DashboardHeading title={dashboardLinks.orders.label} description="Review your proxy orders and their status." />
+      <DashboardHeading title={dashboardLinks.orders.label} />
       <DashboardContent render={(user) => <OrderHistory customerId={user.id} searchParams={searchParams} />} />
     </>
   );

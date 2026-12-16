@@ -82,6 +82,17 @@ export function listCustomerOrders(database: Database, customerId: string, limit
   }).catch(orderReadFailed);
 }
 
+export async function summarizeCustomerOrders(database: Database, customerId: string) {
+  const groups = await database.order.groupBy({ by: ["status"], where: { customerId }, _count: { _all: true } })
+    .catch(orderReadFailed);
+  const count = (status: (typeof groups)[number]["status"]) => groups.find((group) => group.status === status)?._count._all ?? 0;
+  return {
+    total: groups.reduce((sum, group) => sum + group._count._all, 0),
+    test: count("TEST"),
+    awaitingPayment: count("AWAITING_PAYMENT"),
+  };
+}
+
 export async function listCustomerOrderPage(database: Database, customerId: string, { after, before }: OrderHistorySearch) {
   if (after !== undefined && before !== undefined) return null;
 

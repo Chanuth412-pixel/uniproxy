@@ -13,7 +13,7 @@ async function CustomerPlans({ user }: { user: DashboardUser }) {
     <section className="surface" aria-labelledby="proxy-plans">
       <h2 className="dash-record-heading" id="proxy-plans">Recent sandbox plans</h2>
       {plans.length ? <ProxyPlanTable plans={plans} /> : (
-        <DashboardEmptyState icon={dashboardLinks.proxies.icon} title="No proxy plans yet" heading="h3"
+        <DashboardEmptyState title="No proxy plans yet" heading="h3"
           action={{ href: dashboardLinks.buy.href, label: "Browse plans" }}>
           Paid sandbox orders appear here when queued for simulation.
         </DashboardEmptyState>

@@ -14,7 +14,8 @@ export const metadata: Metadata = {
   icons: { icon: "/branding/logo.png", apple: "/branding/logo-alternative.png" },
 };
 
-const themeScript = `try { if (localStorage.getItem('uniproxy-theme') === 'light') document.documentElement.dataset.theme = 'light'; } catch {}`;
+// Record an explicit choice either way: the public site defaults to dark, the dashboard to light.
+const themeScript = `try { var t = localStorage.getItem('uniproxy-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch {}`;
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (

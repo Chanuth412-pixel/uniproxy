@@ -21,29 +21,43 @@ function OrderDate({ value }: { value: Date }) {
   return <time dateTime={value.toISOString()}>{orderDate.format(value)} UTC</time>;
 }
 
+const orderStatuses: Record<OrderSummary["status"], string> = {
+  TEST: "Test order", AWAITING_PAYMENT: "Awaiting payment", PAID: "Paid",
+};
+
 function OrderStatus({ status }: { status: OrderSummary["status"] }) {
-  const labels = { TEST: "Test order", AWAITING_PAYMENT: "Awaiting payment", PAID: "Paid" };
-  return <span className="dash-order-status">{labels[status]}</span>;
+  return <span className="dash-order-status" data-status={status}>{orderStatuses[status]}</span>;
 }
 
-export function OrderTable({ orders, label }: { orders: OrderSummary[]; label: string }) {
+const tableDate = new Intl.DateTimeFormat("en-GB", {
+  day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "UTC",
+});
+
+// "UP-4F085B31768242F88080E4F58DE337AF" becomes "UP-4F085B31…337AF" in compact tables.
+function shortReference(reference: string) {
+  return reference.length > 20 ? `${reference.slice(0, 11)}…${reference.slice(-5)}` : reference;
+}
+
+export function OrderTable({ orders, label, compact = false }: { orders: OrderSummary[]; label: string; compact?: boolean }) {
   return (
     <div className="dash-order-table-wrap" role="region" aria-label={label} tabIndex={0}>
       <table className="dash-order-table">
         <thead>
-          <tr><th scope="col">Reference</th><th scope="col">Product and package</th><th scope="col">Created</th>
-            <th scope="col">Total</th><th scope="col">Status</th><th scope="col"><span className="sr-only">Order details</span></th></tr>
+          <tr><th scope="col">Reference</th><th scope="col">Package</th><th scope="col">Created (UTC)</th>
+            <th scope="col" className="dash-num">Total</th><th scope="col">Status</th></tr>
         </thead>
         <tbody>
           {orders.map((order) => (
             <tr key={order.id}>
-              <th scope="row">{order.reference}</th>
-              <td><strong>{productNames[order.productType]}</strong><span>{order.packageName}</span></td>
-              <td><OrderDate value={order.createdAt} /></td>
-              <td className="dash-order-price">{formatTotal(order.sellingPriceCents)} {order.currency}</td>
+              <th scope="row">
+                <Link href={`${dashboardLinks.orders.href}/${order.id}`} aria-label={`Order ${order.reference}`} title={order.reference}>
+                  {compact ? shortReference(order.reference) : order.reference}
+                </Link>
+              </th>
+              <td>{productNames[order.productType]} · {order.packageName}</td>
+              <td><time dateTime={order.createdAt.toISOString()}>{tableDate.format(order.createdAt)}</time></td>
+              <td className="dash-num">{formatTotal(order.sellingPriceCents)} <span className="dash-currency">{order.currency}</span></td>
               <td><OrderStatus status={order.status} /></td>
-              <td><Link className="dash-order-link" href={`${dashboardLinks.orders.href}/${order.id}`}
-                aria-label={`View details for ${order.reference}`}>View details</Link></td>
             </tr>
           ))}
         </tbody>
