@@ -58,6 +58,8 @@ export async function reconcileSandboxPayment(
       };
     }
 
+    if (result.status === "deferred") return result;
+
     // Save mismatches for further investigation.
     if (result.status === "review_required") {
       await transaction.paymentEvent.update({
@@ -65,6 +67,7 @@ export async function reconcileSandboxPayment(
         data: {
           processingStatus: "REVIEW_REQUIRED",
           reasonCode: result.reason,
+          processedAt: new Date(),
         },
       });
 
@@ -130,7 +133,16 @@ export async function reconcileSandboxPayment(
       throw new PaymentPersistenceError("conflict");
     }
 
-    // Preserve the independently retrieved API response.
+    const payment = await transaction.payment.findUniqueOrThrow({
+      where: { id: result.paymentId },
+      select: { status: true, settlementEvent: { select: { providerPaymentId: true } } },
+    });
+    const latePayment = payment.status === "SUCCEEDED" && payment.settlementEvent?.providerPaymentId !== result.providerPaymentId;
+    const assessment = observation.payment_status === "refunded" ? "refunded_payment"
+      : observation.payment_status === "partially_paid" ? "partial_payment"
+      : latePayment ? "additional_payment_after_settlement" : null;
+
+    // Preserve every verified provider observation and surface exceptional ones for review.
     await transaction.paymentEvent.createMany({
       data: {
         environment: "SANDBOX",
@@ -143,8 +155,9 @@ export async function reconcileSandboxPayment(
         payloadHash,
         payload,
 
-        // Awaiting future settlement evaluation.
-        processingStatus: "PENDING",
+        processingStatus: assessment ? "REVIEW_REQUIRED" : observation.payment_status === "finished" ? "PENDING" : "PROCESSED",
+        reasonCode: assessment,
+        processedAt: assessment || observation.payment_status !== "finished" ? new Date() : null,
       },
 
       skipDuplicates: true,
@@ -166,6 +179,20 @@ export async function reconcileSandboxPayment(
       evidence.providerPaymentId !== result.providerPaymentId
     ) {
       throw new PaymentPersistenceError("conflict");
+    }
+
+    if (observation.payment_status === "refunded") {
+      // Write the same payment row settlement writes. A concurrent settlement must
+      // either observe the refund or serialize before this suspension.
+      await transaction.$executeRaw`
+        UPDATE "Payment" p SET "updatedAt" = CURRENT_TIMESTAMP,
+          "deliverySuspendedAt" = CASE WHEN p."status" = 'SUCCEEDED' AND EXISTS (
+            SELECT 1 FROM "PaymentEvent" settled WHERE settled."id" = p."settlementEventId"
+              AND settled."providerPaymentRecordId" = ${providerPayment.id}::uuid
+          ) THEN COALESCE(p."deliverySuspendedAt", GREATEST(CURRENT_TIMESTAMP, p."completedAt"))
+          ELSE p."deliverySuspendedAt" END
+        WHERE p."id" = ${result.paymentId}::uuid AND p."environment" = 'SANDBOX' AND p."purpose" = 'ORDER_PAYMENT'
+      `;
     }
 
     // Mark the original callback as reconciled.

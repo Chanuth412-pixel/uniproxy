@@ -8,8 +8,8 @@ export const metadata: Metadata = { title: dashboardLinks.support.label };
 
 const questions = [
   ["How do I choose between Datacenter and IPv6?", "Choose Datacenter when you need an IP pool with a set size and want to allocate it across countries. Choose IPv6 for destinations that support IPv6, with a traffic package or fixed-speed unlimited plan."],
-  ["Can I place an order from the checkout preview?", "The preview shows the package details, options and estimated cost. Ordering and payment are currently unavailable."],
-  ["Where will I find proxy connection details?", "Open Active Plans to find connection details for provisioned plans. Use Orders and Invoices to find order and payment records."],
+  ["Can I place an order from the checkout preview?", "The checkout shows the available action for your plan. Test orders save your selection. Where sandbox payment is available, a verified payment queues a simulation."],
+  ["Where will I find proxy connection details?", "Open My Proxies to view sandbox fulfillment and download available credentials. Use Orders and Payment History to review your records."],
 ] as const;
 
 function SupportContent() {
@@ -18,7 +18,7 @@ function SupportContent() {
       <div className="dash-panel-grid">
         <section className="surface dash-info-panel" aria-labelledby="dash-support-email">
           <div className="dash-info-heading"><IconTile icon="mail" /><h2 id="dash-support-email">Email support</h2></div>
-          <p>Send your question to {contactEmail}. For connection issues, include the proxy type and any error message.</p>
+          <p>Send your question to {contactEmail}. Include the proxy type and error message with credentials removed.</p>
           <ButtonLink href={contactHref}>Email UniProxy</ButtonLink>
         </section>
         <section className="surface dash-info-panel" aria-labelledby="dash-support-guide">

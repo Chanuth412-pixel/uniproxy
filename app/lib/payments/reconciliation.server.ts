@@ -13,6 +13,7 @@ import {
 
 const uuidPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const invoicePersistenceGraceMs = 5 * 60_000;
 
 function amountMatches(
   amount: string | number | undefined,
@@ -22,7 +23,7 @@ function amountMatches(
 
   const value = String(amount);
 
-  if (!/^(0|[1-9]\d*)(\.\d+)?$/.test(value)) {
+  if (value.length > 100 || !/^(0|[1-9]\d*)(\.\d+)?$/.test(value)) {
     return false;
   }
 
@@ -109,15 +110,20 @@ export async function inspectSandboxPayment(
     where: {
       environment: "SANDBOX",
       reference: observation.order_id,
-      providerInvoiceId: String(observation.invoice_id),
-      creationStatus: "CREATED",
     },
     include: {
       payment: true,
     },
   });
 
-  if (!attempt) {
+  if (!attempt) return review("invoice_not_found");
+
+  if (attempt.creationStatus === "REQUESTING" && attempt.providerInvoiceId === null
+    && attempt.requestStartedAt && attempt.requestStartedAt.getTime() > Date.now() - invoicePersistenceGraceMs) {
+    return { status: "deferred" as const, reason: "invoice_persistence_pending" };
+  }
+
+  if (attempt.creationStatus !== "CREATED" || attempt.providerInvoiceId !== String(observation.invoice_id)) {
     return review("invoice_not_found");
   }
 

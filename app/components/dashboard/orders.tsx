@@ -91,7 +91,8 @@ export function OrderDetailsPanels({ order }: { order: OrderDetails }) {
             <div><dt>Pricing source</dt><dd>{pricingSources[order.pricingSource]}</dd></div>
           </dl>
           {order.status === "TEST" && <p className="dash-order-note">Test orders record your package selection.</p>}
-          <CredentialDownload orderId={order.id} expiresAt={order.fulfillment?.proxyCredential?.expiresAt} />
+          {order.payment?.deliverySuspendedAt ? <p className="dash-order-note">Proxy delivery is suspended after a verified refund.</p>
+            : <CredentialDownload orderId={order.id} expiresAt={order.fulfillment?.proxyCredential?.expiresAt} />}
         </section>
         <section className="surface dash-info-panel" aria-labelledby="order-configuration">
           <h2 id="order-configuration">Package configuration</h2>

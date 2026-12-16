@@ -134,6 +134,7 @@ export async function findCustomerOrder(database: Database, customerId: string, 
       ...orderSummary, packageId: true, configuration: true, durationDays: true, bandwidthGb: true,
       ipQuantity: true, countryAllocation: true, addOns: true, pricingSource: true,
       fulfillment: { select: { status: true, proxyCredential: { select: { expiresAt: true } } } },
+      payment: { select: { deliverySuspendedAt: true } },
     },
   }).catch(orderReadFailed);
 }

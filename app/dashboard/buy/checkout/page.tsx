@@ -60,7 +60,7 @@ async function DashboardCheckoutSelection({ searchParams, customerId }: Checkout
     && isSandboxCheckoutEnabled() && isNowPaymentsSandboxConfigured() ? customerId : null;
   const canPayInSandbox = sandboxCustomerId !== null && hasDatacenterStock && !context.quoteNeedsConfirmation;
   const description = sandboxCustomerId
-    ? "Try payment with a NOWPayments sandbox invoice. Sandbox orders are never fulfilled."
+    ? "Pay with a test invoice. A verified sandbox payment queues simulated fulfillment."
     : catalog.source === "catproxies"
       ? "Live supplier catalog preview using provisional listed-price pricing. This is not a test order and cannot be purchased or fulfilled."
       : "Temporary catalog estimate. Test orders are for verification only and will never be charged or fulfilled.";

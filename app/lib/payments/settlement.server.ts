@@ -238,6 +238,12 @@ export async function settleSandboxPayment(
       return review("provider_requires_review");
     }
 
+    const recordedRefund = await tx.paymentEvent.count({ where: {
+      environment: "SANDBOX", source: "RECONCILIATION", providerPaymentRecordId: provider.id,
+      payload: { path: ["payment_status"], equals: "refunded" },
+    } });
+    if (recordedRefund) return review("refunded_payment");
+
     const snapshot = attempt.requestSnapshot;
 
     if (

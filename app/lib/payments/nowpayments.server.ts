@@ -1,5 +1,7 @@
 import "server-only";
 
+import { readBoundedUtf8 } from "../http/body.server";
+
 const apiBaseUrls = {
   sandbox: "https://api-sandbox.nowpayments.io/v1",
   production: "https://api.nowpayments.io/v1",
@@ -211,7 +213,7 @@ async function requestJson(path: `/${string}`,
       throw httpError(response.status);
     }
 
-    return await response.json();
+    return JSON.parse(await readBoundedUtf8(response, 256 * 1024, controller.signal));
   } catch (error) {
     if (error instanceof NowPaymentsError) throw error;
     if (controller.signal.aborted) throw new NowPaymentsError("timeout");

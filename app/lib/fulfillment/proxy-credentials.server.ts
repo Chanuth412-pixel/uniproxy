@@ -69,7 +69,7 @@ export async function readCustomerProxyCredential(
   const row = await database.proxyCredential.findFirst({
     where: {
       orderId, expiresAt: { gt: new Date() },
-      fulfillment: { status: "COMPLETED", executionMode: "SIMULATED", order: {
+      fulfillment: { status: "COMPLETED", executionMode: "SIMULATED", payment: { deliverySuspendedAt: null }, order: {
         customerId: customer.id, customer: { role: "CUSTOMER" }, status: "PAID", paymentEnvironment: "SANDBOX",
       } },
     },

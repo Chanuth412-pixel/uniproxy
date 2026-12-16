@@ -20,11 +20,12 @@ export function ProxyPlanTable({ plans, showAllowance = false }: { plans: Plans;
       <table className="dash-order-table">
         <thead><tr><th scope="col">Order</th><th scope="col">Package</th><th scope="col">Fulfillment</th>
           <th scope="col">{showAllowance ? "Traffic allowance" : "Credentials"}</th></tr></thead>
-        <tbody>{plans.map(({ orderId, order, status, proxyCredential }) => (
+        <tbody>{plans.map(({ orderId, order, status, payment, proxyCredential }) => (
           <tr key={orderId}>
             <th scope="row"><Link href={`/dashboard/orders/${orderId}`} className="dash-order-link">{order.reference}</Link></th>
             <td>{order.packageName}</td><td>{fulfillmentLabels[status]}</td>
             <td>{showAllowance ? (order.bandwidthGb ? `${order.bandwidthGb.toLocaleString("en-US")} GB` : "Unlimited")
+              : payment.deliverySuspendedAt ? "Delivery suspended"
               : proxyCredential ? <CredentialDownload orderId={orderId} expiresAt={proxyCredential.expiresAt} /> : "Unavailable"}</td>
           </tr>
         ))}</tbody>

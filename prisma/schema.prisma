@@ -172,6 +172,7 @@ model Payment {
   createdAt           DateTime           @default(now()) @db.Timestamptz(3)
   updatedAt           DateTime           @default(now()) @updatedAt @db.Timestamptz(3)
   completedAt         DateTime?          @db.Timestamptz(3)
+  deliverySuspendedAt DateTime?          @db.Timestamptz(3)
   attempts            PaymentAttempt[]
   settlementEventId   String?            @unique @db.Uuid
   settlementEvent     PaymentEvent?      @relation("SettlementEvidence", fields: [settlementEventId], references: [id], onDelete: Restrict, onUpdate: Restrict)

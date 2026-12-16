@@ -26,7 +26,7 @@ async function AdminAccount({ searchParams }: AdminProps) {
   const user = await requireAdmin();
   const { status } = await searchParams;
   const filter = fulfillmentStatuses.find((value) => value === status);
-  const { counts, jobs, paymentReviews, uncertainInvoices } = await loadAdminOperations(getDatabase(), user, filter);
+  const { counts, jobs, paymentReviews, uncertainInvoices, reviews } = await loadAdminOperations(getDatabase(), user, filter);
   return (
     <div className="admin-operations">
       <AccountArea email={user.email} heading="Administrator account">
@@ -36,7 +36,7 @@ async function AdminAccount({ searchParams }: AdminProps) {
         <section className="surface dash-info-panel" aria-labelledby="admin-payments">
           <h2 id="admin-payments">Sandbox payments</h2>
           <dl className="dash-details">
-            <div><dt>Payments needing review</dt><dd>{paymentReviews}</dd></div>
+            <div><dt>Payment events needing review</dt><dd>{paymentReviews}</dd></div>
             <div><dt>Uncertain invoice attempts</dt><dd>{uncertainInvoices}</dd></div>
           </dl>
         </section>
@@ -64,14 +64,30 @@ async function AdminAccount({ searchParams }: AdminProps) {
                 <tr key={job.orderId}>
                   <th scope="row">{job.order.reference}</th><td>{job.order.packageName}</td>
                   <td><time dateTime={job.createdAt.toISOString()}>{date.format(job.createdAt)}</time></td>
-                  <td><strong>{fulfillmentLabels[job.status]}</strong>{job.failureCode && <span>Invalid purchase snapshot</span>}</td>
-                  <td>{job.supplierPurchase ? purchaseLabels[job.supplierPurchase.status] : "Pending rehearsal"}</td>
+                  <td><strong>{fulfillmentLabels[job.status]}</strong>
+                    {job.payment.deliverySuspendedAt ? <span>Delivery suspended after refund</span>
+                      : job.failureCode && <span>Invalid purchase snapshot</span>}</td>
+                  <td>{job.supplierPurchase ? purchaseLabels[job.supplierPurchase.status] : "No rehearsal recorded"}</td>
                 </tr>
               ))}</tbody>
             </table>
           </div>
         ) : <p className="dash-record-heading">No matching fulfillment jobs.</p>}
       </section>
+      {reviews.length > 0 && <section className="surface" aria-labelledby="admin-payment-reviews">
+        <h2 id="admin-payment-reviews" className="dash-record-heading">Recent payment reviews</h2>
+        <div className="dash-order-table-wrap" role="region" aria-label="Payment events needing review" tabIndex={0}>
+          <table className="dash-order-table">
+            <thead><tr><th scope="col">Invoice reference</th><th scope="col">Source</th><th scope="col">Reason</th><th scope="col">Received (UTC)</th></tr></thead>
+            <tbody>{reviews.map((review) => <tr key={review.id}>
+              <th scope="row">{review.attemptReference ?? "Unmatched invoice"}</th>
+              <td>{review.source === "IPN" ? "Provider callback" : "Reconciliation"}</td>
+              <td>{review.reasonCode?.replaceAll("_", " ") ?? "Unspecified"}</td>
+              <td><time dateTime={review.receivedAt.toISOString()}>{date.format(review.receivedAt)}</time></td>
+            </tr>)}</tbody>
+          </table>
+        </div>
+      </section>}
     </div>
   );
 }

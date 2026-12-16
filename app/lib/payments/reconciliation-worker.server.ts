@@ -96,6 +96,7 @@ export async function processSandboxReconciliationBatch(
     recorded: 0,
     reviewRequired: 0,
     alreadyProcessed: 0,
+    deferred: 0,
     failed: 0,
     failedEventIds: [] as string[],
   };
@@ -119,6 +120,9 @@ export async function processSandboxReconciliationBatch(
 
         case "already_processed":
           summary.alreadyProcessed++;
+          break;
+        case "deferred":
+          summary.deferred++;
           break;
       }
     } catch {

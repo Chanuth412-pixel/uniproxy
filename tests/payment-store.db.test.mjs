@@ -104,6 +104,7 @@ test("database guards preserve test classification and validate payable ownershi
     }
     const payment = await createPaymentWithAttempt(database, customer, submission({ purpose: "ORDER_PAYMENT", orderId: payable.id }));
     assert.equal(payment.orderId, payable.id);
+    await assert.rejects(database.order.update({ where: { id: payable.id }, data: { packageId: "changed-plan" } }), /Payable order snapshot is immutable/);
     await assert.rejects(database.order.update({ where: { id: payable.id }, data: { sellingPriceCents: 3000 } }));
     await assert.rejects(database.payment.update({ where: { id: payment.id }, data: { customerId: other.id } }));
     await assert.rejects(database.payment.update({ where: { id: payment.id }, data: { orderId: legacy.id } }));

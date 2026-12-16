@@ -52,7 +52,7 @@ function fingerprint(value: unknown) {
 }
 
 function invoiceAmountMatches(amount: string, expectedCents: number) {
-  if (!/^(0|[1-9]\d*)(\.\d+)?$/.test(amount)) return false;
+  if (amount.length > 100 || !/^(0|[1-9]\d*)(\.\d+)?$/.test(amount)) return false;
   const [whole, fraction = ""] = amount.split(".");
   if (/[1-9]/.test(fraction.slice(2))) return false;
   const cents = BigInt(whole) * BigInt(100) + BigInt(fraction.padEnd(2, "0").slice(0, 2));
@@ -139,6 +139,13 @@ type AttemptTransition =
   | { from: "REQUESTING"; to: "UNKNOWN"; errorCode: string }
   | { from: "REQUESTING" | "UNKNOWN"; to: "REJECTED"; errorCode: string }
   | { from: "REQUESTING" | "UNKNOWN"; to: "CREATED"; invoice: NowPaymentsInvoice };
+
+export function markInterruptedSandboxInvoices(database: PrismaClient, now = new Date()) {
+  return database.paymentAttempt.updateMany({
+    where: { environment: "SANDBOX", creationStatus: "REQUESTING", requestStartedAt: { lte: new Date(now.getTime() - 5 * 60_000) } },
+    data: { creationStatus: "UNKNOWN", lastErrorCode: "dispatch_interrupted", nextReconcileAt: now },
+  });
+}
 
 export async function transitionInvoiceAttempt(database: PrismaClient, attemptId: string, environment: PaymentEnvironment,
   transition: AttemptTransition) {

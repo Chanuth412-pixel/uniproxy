@@ -33,7 +33,8 @@
     "test:orders:payable": "tsx --tsconfig tests/tsconfig.orders.json --test tests/payable-order-request.test.mjs",
     "fulfillment:worker": "tsx --tsconfig tests/tsconfig.orders.json --env-file-if-exists=.env scripts/process-fulfillment.ts",
     "payments:production:check": "tsx --tsconfig tests/tsconfig.orders.json --env-file-if-exists=.env scripts/check-production-payments.ts",
-    "test:preview:http": "tsx --tsconfig tests/tsconfig.orders.json --test tests/preview.e2e.test.mjs"
+    "test:preview:http": "tsx --tsconfig tests/tsconfig.orders.json --test tests/preview.e2e.test.mjs",
+    "test:preview:browser": "tsx --tsconfig tests/tsconfig.orders.json --test tests/browser-journey.e2e.test.mjs"
   },
   "dependencies": {
     "@prisma/adapter-pg": "7.10.1",
@@ -50,6 +51,7 @@
     "dotenv": "17.2.3",
     "eslint": "^9",
     "eslint-config-next": "16.4.6",
+    "playwright-core": "1.65.1",
     "prisma": "7.10.1",
     "tailwindcss": "4.3.3",
     "tsx": "4.20.6",

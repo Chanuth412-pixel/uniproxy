@@ -57,14 +57,14 @@ function OverviewContent(user: DashboardUser) {
 }
 
 async function RecentPlans({ user }: { user: DashboardUser }) {
-  const plans = await listCustomerProxyPlans(getDatabase(), user);
+  const plans = await listCustomerProxyPlans(getDatabase(), user, 3);
   return (
     <section className="surface dash-recent-orders" aria-labelledby="dash-overview-plans">
       <div className="dash-record-heading dash-order-section-heading">
         <h2 id="dash-overview-plans">My Plans</h2>
         {plans.length > 0 && <Link className="dash-order-link" href={dashboardLinks.proxies.href}>View all plans</Link>}
       </div>
-      {plans.length ? <ProxyPlanTable plans={plans.slice(0, 3)} /> : (
+      {plans.length ? <ProxyPlanTable plans={plans} /> : (
         <DashboardEmptyState icon="server" title="No plans yet" heading="h3"
           action={{ href: dashboardLinks.buy.href, label: "Browse Plans" }}>
           Compare Datacenter and IPv6 plans.
