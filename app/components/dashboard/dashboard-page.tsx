@@ -2,7 +2,7 @@ import "server-only";
 
 import { Suspense, type ReactNode } from "react";
 import { requireUser } from "../../lib/auth/authorization.server";
-import { ButtonLink, IconTile, type IconName } from "../ui";
+import { ButtonLink } from "../ui";
 
 type Action = { href: string; label: string };
 
@@ -26,17 +26,19 @@ export function DashboardContent({ render }: ContentProps) {
   );
 }
 
-export function DashboardHeading({ title, description }: { title: string; description?: string }) {
+export function DashboardHeading({ title, description, actions }: { title: string; description?: string; actions?: ReactNode }) {
   return (
     <header className="dash-page-heading">
-      <h1>{title}</h1>
-      {description && <p>{description}</p>}
+      <div>
+        <h1>{title}</h1>
+        {description && <p>{description}</p>}
+      </div>
+      {actions && <div className="dash-page-actions">{actions}</div>}
     </header>
   );
 }
 
-export function DashboardEmptyState({ icon, title, children, action, heading: Heading = "h2" }: {
-  icon: IconName;
+export function DashboardEmptyState({ title, children, action, heading: Heading = "h2" }: {
   title: string;
   children: ReactNode;
   action?: Action;
@@ -44,30 +46,28 @@ export function DashboardEmptyState({ icon, title, children, action, heading: He
 }) {
   return (
     <div className="dash-empty">
-      <IconTile icon={icon} />
       <Heading>{title}</Heading>
       <p>{children}</p>
-      {action && <ButtonLink href={action.href}>{action.label}</ButtonLink>}
+      {action && <ButtonLink href={action.href} variant="secondary">{action.label}</ButtonLink>}
     </div>
   );
 }
 
-export function DashboardEmptyPage({ section, description, title, children, action, panelTitle, plain = false }: {
-  section: { label: string; icon: IconName };
-  description: string;
+export function DashboardEmptyPage({ section, description, title, children, action, panelTitle }: {
+  section: { label: string };
+  description?: string;
   title: string;
   children: ReactNode;
   action: Action;
   panelTitle?: string;
-  plain?: boolean;
 }) {
   return (
     <>
       <DashboardHeading title={section.label} description={description} />
       <DashboardContent render={() => (
-        <section className={plain ? "dash-plain-state" : "surface"}>
+        <section className="surface">
           {panelTitle && <h2 className="dash-record-heading">{panelTitle}</h2>}
-          <DashboardEmptyState icon={section.icon} title={title} action={action} heading={panelTitle ? "h3" : "h2"}>{children}</DashboardEmptyState>
+          <DashboardEmptyState title={title} action={action} heading={panelTitle ? "h3" : "h2"}>{children}</DashboardEmptyState>
         </section>
       )} />
     </>

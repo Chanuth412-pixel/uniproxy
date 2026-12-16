@@ -59,14 +59,19 @@ export function canonicalizePaymentPayload(value: unknown): string | undefined {
   return JSON.stringify(sortJsonKeys(value));
 }
 
+export function readNowPaymentsIpnSignature(headers: Headers): string | null {
+  const signature = headers instanceof Headers ? headers.get("x-nowpayments-sig") : null;
+  return signature && signaturePattern.test(signature) ? signature : null;
+}
+
 export function verifyNowPaymentsIpnSignature(
   rawPayload: string,
   headers: Headers,
   secret: string,
 ): boolean {
-  const signature = headers instanceof Headers ? headers.get("x-nowpayments-sig") : null;
+  const signature = readNowPaymentsIpnSignature(headers);
   if (typeof rawPayload !== "string" || rawPayload.length === 0 || rawPayload.length > maximumPayloadLength
-    || typeof signature !== "string" || !signaturePattern.test(signature)
+    || signature === null
     || typeof secret !== "string" || secret.length === 0) {
     return false;
   }

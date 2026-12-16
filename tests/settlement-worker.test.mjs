@@ -42,6 +42,7 @@ function makeEvent(id) {
 
 function makeDatabase(events = []) {
   const queries = [];
+  const updates = [];
 
   const database = {
     paymentEvent: {
@@ -49,10 +50,14 @@ function makeDatabase(events = []) {
         queries.push(query);
         return events;
       },
+      async updateMany(query) {
+        updates.push(query);
+        return { count: 1 };
+      },
     },
   };
 
-  return { database, queries };
+  return { database, queries, updates };
 }
 
 test("settles eligible payments", async (t) => {
@@ -141,7 +146,7 @@ test("handles already settled payments", async (t) => {
 test("reports payments requiring manual review", async (t) => {
   setupEnvironment(t);
 
-  const { database } = makeDatabase([
+  const { database, updates } = makeDatabase([
     makeEvent("event-1"),
   ]);
 
@@ -157,6 +162,11 @@ test("reports payments requiring manual review", async (t) => {
   assert.equal(result.reviewRequired, 1);
   assert.deepEqual(result.reviewEventIds, ["event-1"]);
   assert.equal(result.settled, 0);
+  assert.deepEqual(updates[0].where, {
+    id: "event-1", environment: "SANDBOX", source: "RECONCILIATION", processingStatus: "PENDING",
+  });
+  assert.equal(updates[0].data.processingStatus, "REVIEW_REQUIRED");
+  assert.equal(updates[0].data.reasonCode, "underpayment");
 });
 
 test("continues processing after a failed settlement", async (t) => {

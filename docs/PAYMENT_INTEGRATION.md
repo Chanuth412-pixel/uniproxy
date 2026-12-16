@@ -45,6 +45,12 @@ Each record stores SANDBOX or PRODUCTION. Composite foreign keys prevent cross-e
 
 The API client is server-only and disabled by default. Sandbox reconciliation matches stored records to the sandbox API configuration. The sandbox callback route checks the selected environment and verifies each request with the sandbox signing secret.
 
+## Production preparation
+
+Run `npm run payments:production:check` with synthetic configuration to validate the dedicated API key, IPN signing secret and reserved HTTPS callback path `/api/payments/nowpayments/production/ipn`. The command prints field identifiers and the invoice lock status. It performs no provider requests or database operations. The callback path is reserved for a future receiver.
+
+The payment client refuses production invoice creation even when production credentials and environment settings are supplied. Checkout, callback processing and settlement run in the sandbox environment. Before a future release can enable production, confirm supplier acquisition and tax costs, fee and refund policies, provider recovery by payment reference, and exact settlement values. Add a separately configured production callback, independent settlement tests and a reviewed enablement procedure. Keep the production credentials out of sandbox fixtures.
+
 ## Remaining decisions
 
 The business model, fee treatment, partial-payment policy, additional-payment handling, refund accounting and provider-supported recovery of lost invoice responses need review before activation. Wallet ledger entries and supplier purchases are subsequent work. The current live supplier catalog uses provisional listed-price pricing, as described in the README.

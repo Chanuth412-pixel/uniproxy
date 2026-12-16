@@ -130,6 +130,7 @@ model Order {
   requestFingerprint    String              @db.Char(64)
   createdAt             DateTime            @default(now()) @db.Timestamptz(3)
   updatedAt             DateTime            @default(now()) @updatedAt @db.Timestamptz(3)
+  fulfillment           OrderFulfillment?
 
   @@unique([customerId, idempotencyKey])
   @@index([customerId, createdAt(sort: Desc), id(sort: Desc)])
@@ -171,9 +172,11 @@ model Payment {
   createdAt           DateTime           @default(now()) @db.Timestamptz(3)
   updatedAt           DateTime           @default(now()) @updatedAt @db.Timestamptz(3)
   completedAt         DateTime?          @db.Timestamptz(3)
+  deliverySuspendedAt DateTime?          @db.Timestamptz(3)
   attempts            PaymentAttempt[]
   settlementEventId   String?            @unique @db.Uuid
   settlementEvent     PaymentEvent?      @relation("SettlementEvidence", fields: [settlementEventId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  fulfillment         OrderFulfillment?
 
   @@unique([id, environment])
   @@unique([customerId, environment, idempotencyKey])
@@ -248,9 +251,79 @@ model PaymentEvent {
   receivedAt              DateTime           @default(now()) @db.Timestamptz(3)
   processedAt             DateTime?          @db.Timestamptz(3)
   settledPayment          Payment?           @relation("SettlementEvidence")
+  fulfillment             OrderFulfillment?
 
   @@unique([environment, source, payloadHash])
   @@index([processingStatus, receivedAt])
   @@index([environment, providerPaymentId])
   @@index([providerPaymentRecordId, environment, providerPaymentId], map: "PaymentEvent_provider_payment_idx")
+}
+
+enum FulfillmentStatus {
+  QUEUED
+  COMPLETED
+  REVIEW_REQUIRED
+}
+
+enum FulfillmentExecutionMode {
+  SIMULATED
+}
+
+enum SupplierPurchaseStatus {
+  READY
+  DISPATCHING
+  UNKNOWN
+  CONFIRMED
+  REJECTED
+}
+
+model OrderFulfillment {
+  orderId           String @id @db.Uuid
+  paymentId         String @unique @db.Uuid
+  settlementEventId String @unique @db.Uuid
+
+  order           Order        @relation(fields: [orderId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  payment         Payment      @relation(fields: [paymentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  settlementEvent PaymentEvent @relation(fields: [settlementEventId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  supplierPurchase SupplierPurchase?
+  proxyCredential   ProxyCredential?
+
+  status             FulfillmentStatus        @default(QUEUED)
+  executionMode      FulfillmentExecutionMode @default(SIMULATED)
+  purchaseSnapshot   Json
+  simulatedReference String?                  @unique
+  processedAt        DateTime?                @db.Timestamptz(3)
+  failureCode        String?
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @default(now()) @updatedAt @db.Timestamptz(3)
+
+  @@index([status, createdAt])
+}
+
+model SupplierPurchase {
+  orderId          String                 @id @db.Uuid
+  fulfillment      OrderFulfillment       @relation(fields: [orderId], references: [orderId], onDelete: Restrict, onUpdate: Restrict)
+  idempotencyKey   String                 @unique
+  status           SupplierPurchaseStatus @default(READY)
+  maximumCostCents Int
+  requestSnapshot  Json
+  supplierReference String?               @unique
+  actualCostCents  Int?
+  dispatchStartedAt DateTime?             @db.Timestamptz(3)
+  resolvedAt        DateTime?             @db.Timestamptz(3)
+  createdAt         DateTime              @default(now()) @db.Timestamptz(3)
+
+  @@index([status, dispatchStartedAt])
+}
+
+model ProxyCredential {
+  orderId     String           @id @db.Uuid
+  fulfillment OrderFulfillment @relation(fields: [orderId], references: [orderId], onDelete: Restrict, onUpdate: Restrict)
+  keyId       String           @db.VarChar(32)
+  nonce       Bytes
+  ciphertext  Bytes
+  tag         Bytes
+  createdAt   DateTime         @default(now()) @db.Timestamptz(3)
+  expiresAt   DateTime         @db.Timestamptz(3)
 }

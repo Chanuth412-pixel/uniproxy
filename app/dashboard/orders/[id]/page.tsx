@@ -5,7 +5,7 @@ import { OrderDetailsPanels } from "../../../components/dashboard/orders";
 import { getDatabase } from "../../../lib/db.server";
 import { findCustomerOrder } from "../../../lib/orders/order-store";
 
-export const metadata: Metadata = { title: "Order Details" };
+export const metadata: Metadata = { title: "Order details" };
 
 type OrderPageProps = { params: Promise<{ id: string }> };
 
@@ -20,7 +20,7 @@ async function OrderDetails({ params, customerId }: OrderPageProps & { customerI
 export default function OrderDetailsPage({ params }: OrderPageProps) {
   return (
     <>
-      <DashboardHeading title="Order Details" />
+      <DashboardHeading title="Order details" />
       <DashboardContent render={(user) => <OrderDetails params={params} customerId={user.id} />} />
     </>
   );

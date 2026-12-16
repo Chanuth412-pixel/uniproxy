@@ -153,9 +153,17 @@ export async function processSandboxSettlementBatch(
           break;
 
         case "review_required":
-          summary.reviewRequired++;
-          summary.reviewEventIds.push(event.id);
+        case "unpaid": {
+          const { count } = await database.paymentEvent.updateMany({
+            where: { id: event.id, environment: "SANDBOX", source: "RECONCILIATION", processingStatus: "PENDING" },
+            data: { processingStatus: "REVIEW_REQUIRED", reasonCode: result.reason, processedAt: new Date() },
+          });
+          if (count) {
+            summary.reviewRequired++;
+            summary.reviewEventIds.push(event.id);
+          } else summary.deferred++;
           break;
+        }
 
         default:
           summary.deferred++;

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { randomUUID, createHash } from "node:crypto";
+import { randomUUID, createHash, randomBytes } from "node:crypto";
 import { PrismaPg } from "@prisma/adapter-pg";
 
 import * as prismaModule
@@ -8,9 +8,16 @@ import * as prismaModule
 
 import * as serviceModule from "../app/lib/payments/settlement.server.ts";
 import * as policyModule from "../app/lib/payments/settlement-policy.server.ts";
+import * as fulfillmentModule from "../app/lib/fulfillment/worker.server.ts";
+import * as supplierPurchaseModule from "../app/lib/fulfillment/supplier-purchase.server.ts";
+import * as credentialsModule from "../app/lib/fulfillment/proxy-credentials.server.ts";
 
 const { settleSandboxPayment } = serviceModule.default ?? serviceModule;
 const { assessPaymentForSettlement } = policyModule.default ?? policyModule;
+const { processNextSimulatedFulfillment } = fulfillmentModule.default ?? fulfillmentModule;
+const { prepareSupplierPurchase, dispatchSupplierPurchase, recoverInterruptedSupplierPurchase, reconcileSupplierPurchase } =
+  supplierPurchaseModule.default ?? supplierPurchaseModule;
+const { readCustomerProxyCredential } = credentialsModule.default ?? credentialsModule;
 
 const { PrismaClient } =
   prismaModule.default ?? prismaModule;
@@ -430,6 +437,42 @@ async function withServiceFixture(t, run, options = {}) {
     }
   }
 }
+async function assertQueuedFulfillment(ctx) {
+  const job = await ctx.tx.orderFulfillment.findUniqueOrThrow({
+    where: { orderId: ctx.order.id },
+  });
+
+  assert.equal(job.orderId, ctx.order.id);
+  assert.equal(job.paymentId, ctx.payment.id);
+  assert.equal(job.settlementEventId, ctx.event.id);
+  assert.equal(job.status, "QUEUED");
+  assert.equal(job.executionMode, "SIMULATED");
+
+  assert.deepEqual(job.purchaseSnapshot, {
+    supplierPackageId: ctx.order.supplierPackageId,
+    packageId: ctx.order.packageId,
+    productType: ctx.order.productType,
+    configuration: ctx.order.configuration,
+    durationDays: ctx.order.durationDays,
+    bandwidthGb: ctx.order.bandwidthGb,
+    ipQuantity: ctx.order.ipQuantity,
+    countryAllocation: ctx.order.countryAllocation,
+    addOns: ctx.order.addOns,
+    catalogBasePriceCents: ctx.order.catalogBasePriceCents,
+    markupPercent: ctx.order.markupPercent.toString(),
+    sellingPriceCents: ctx.order.sellingPriceCents,
+    currency: ctx.order.currency,
+    pricingSource: ctx.order.pricingSource,
+  });
+
+  const count = await ctx.tx.orderFulfillment.count({
+    where: { orderId: ctx.order.id },
+  });
+
+  assert.equal(count, 1);
+
+  return job;
+}
 
 async function assertUnsettled(ctx) {
   const payment = await ctx.tx.payment.findUniqueOrThrow({
@@ -452,6 +495,11 @@ async function assertUnsettled(ctx) {
   assert.equal(provider.completedAt, null);
   assert.equal(event.processingStatus, "PENDING");
   assert.equal(event.processedAt, null);
+  const fulfillmentCount = await ctx.tx.orderFulfillment.count({
+  where: { orderId: ctx.order.id },
+});
+
+assert.equal(fulfillmentCount, 0);
 }
 
 test("settlement service marks a valid payment and order as paid", async (t) => {
@@ -483,17 +531,37 @@ test("settlement service marks a valid payment and order as paid", async (t) => 
     assert.equal(provider.providerStatus, "finished");
     assert.equal(event.processingStatus, "PROCESSED");
     assert.ok(event.processedAt);
+
+    await assertQueuedFulfillment(ctx);
   });
 });
 
 test("settlement service handles repeated submissions", async (t) => {
   await withServiceFixture(t, async (ctx) => {
-    const first = await settleSandboxPayment(ctx.database, ctx.event.id);
-    const second = await settleSandboxPayment(ctx.database, ctx.event.id);
+    const first = await settleSandboxPayment(
+      ctx.database,
+      ctx.event.id,
+    );
+
+    const firstJob = await assertQueuedFulfillment(ctx);
+
+    const second = await settleSandboxPayment(
+      ctx.database,
+      ctx.event.id,
+    );
+
     assert.equal(first.status, "settled");
+
     assert.deepEqual(second, {
-      status: "already_settled", paymentId: ctx.payment.id, orderId: ctx.order.id,
+      status: "already_settled",
+      paymentId: ctx.payment.id,
+      orderId: ctx.order.id,
     });
+
+    const secondJob = await assertQueuedFulfillment(ctx);
+
+    assert.deepEqual(secondJob, firstJob);
+
     await ctx.tx.$executeRaw`SET CONSTRAINTS ALL IMMEDIATE`;
   });
 });
@@ -552,9 +620,9 @@ test("settlement service rejects incorrect payment identifiers", async (t) => {
 
 test("concurrent settlement commits exactly once", async (t) => {
   const connectionString =
-    process.env.PAYMENT_TEST_DATABASE_URL;
+    process.env.SETTLEMENT_TEST_DATABASE_URL;
 
-  assert.ok(connectionString);
+  assert.ok(connectionString, "Set SETTLEMENT_TEST_DATABASE_URL to the isolated settlement database");
 
   const url = new URL(connectionString);
 
@@ -575,6 +643,8 @@ test("concurrent settlement commits exactly once", async (t) => {
     NOWPAYMENTS_SANDBOX_API_KEY: "mock-key",
     NOWPAYMENTS_PRODUCTION_API_KEY: "mock-production-key",
     NOWPAYMENTS_REQUEST_TIMEOUT_MS: "10000",
+    UNIPROXY_PROXY_CREDENTIAL_KEY_ID: "test-key",
+    UNIPROXY_PROXY_CREDENTIAL_KEYS: JSON.stringify({ "test-key": randomBytes(32).toString("hex") }),
   };
 
   const previous = Object.fromEntries(
@@ -589,7 +659,12 @@ test("concurrent settlement commits exactly once", async (t) => {
     // Commit the initial unpaid order and evidence.
     const fixture = await database.$transaction(
       async (tx) => {
-        const order = await createOrder(tx);
+        const order = await createOrder(tx, "PAYABLE", {
+          packageId: "100",
+          configuration: { variantId: "traffic" },
+          pricingSource: "CATPROXIES_LISTED_PRICE",
+          supplierPackageId: "mock-ipv6-package",
+        });
 
         const evidence = await createEvidence(
           tx,
@@ -624,6 +699,45 @@ test("concurrent settlement commits exactly once", async (t) => {
     );
 
     // Start two independent settlement requests.
+    // Force a failure after inserting a fulfillment job.
+// The real database transaction must roll back every write.
+
+const enqueueFailure = new Error("Injected fulfillment failure");
+
+const failingDatabase = {
+  paymentEvent: database.paymentEvent,
+
+  async $transaction(callback, config) {
+    return database.$transaction(async (tx) => {
+      return callback({
+        paymentEvent: tx.paymentEvent,
+        providerPayment: tx.providerPayment,
+        payment: tx.payment,
+        order: tx.order,
+
+        orderFulfillment: {
+          async create(args) {
+            await tx.orderFulfillment.create(args);
+            throw enqueueFailure;
+          },
+        },
+      });
+    }, config);
+  },
+};
+
+await assert.rejects(
+  settleSandboxPayment(failingDatabase, event.id),
+  (error) => error === enqueueFailure,
+);
+
+await assertUnsettled({
+  tx: database,
+  order,
+  payment,
+  provider,
+  event,
+});
     const results = await Promise.allSettled([
       settleSandboxPayment(database, event.id),
       settleSandboxPayment(database, event.id),
@@ -681,6 +795,13 @@ test("concurrent settlement commits exactly once", async (t) => {
 
     assert.equal(retry.status, "already_settled");
 
+    await assertQueuedFulfillment({
+  tx: database,
+  order,
+  payment,
+  event,
+});
+
     const finalPayment =
       await database.payment.findUniqueOrThrow({
         where: { id: payment.id },
@@ -690,6 +811,9 @@ test("concurrent settlement commits exactly once", async (t) => {
       finalPayment.completedAt,
       settledPayment.completedAt,
     );
+    await verifyWorkerRecovery(database, { order, payment, event });
+    await verifyCredentialDelivery(database, order);
+    await verifySupplierPurchaseRecovery(database, order.id);
   } finally {
     for (const [key, value] of Object.entries(previous)) {
       if (value === undefined) {
@@ -765,3 +889,315 @@ test("supplier pricing rejects production orders", async () => {
     /Order_supplier_pricing_check/,
   );
 });
+test("fulfillment rejects an unpaid order", async () => {
+  await assert.rejects(
+    withDatabase(async (tx) => {
+      const order = await createOrder(tx);
+
+      const { payment, event } =
+        await createEvidence(tx, order);
+
+      await tx.orderFulfillment.create({
+        data: {
+          orderId: order.id,
+          paymentId: payment.id,
+          settlementEventId: event.id,
+          purchaseSnapshot: {},
+        },
+      });
+    }),
+    /Fulfillment requires matching settled sandbox payment/,
+  );
+});
+test("fulfillment rejects an unrelated payment", async () => {
+  await assert.rejects(
+    withDatabase(async (tx) => {
+      const order = await createOrder(tx);
+
+      const { payment, event } =
+        await createEvidence(tx, order);
+
+      await succeedPayment(tx, payment, event);
+      await markPaid(tx, order);
+
+      const otherOrder = await createOrder(tx);
+
+      const otherEvidence =
+        await createEvidence(tx, otherOrder);
+
+      await tx.orderFulfillment.create({
+        data: {
+          orderId: order.id,
+          paymentId: otherEvidence.payment.id,
+          settlementEventId: event.id,
+          purchaseSnapshot: {},
+        },
+      });
+    }),
+    /Fulfillment requires matching settled sandbox payment/,
+  );
+});
+test("fulfillment rejects unrelated settlement evidence", async () => {
+  await assert.rejects(
+    withDatabase(async (tx) => {
+      const order = await createOrder(tx);
+
+      const { payment, event } =
+        await createEvidence(tx, order);
+
+      await succeedPayment(tx, payment, event);
+      await markPaid(tx, order);
+
+      const otherOrder = await createOrder(tx);
+
+      const otherEvidence =
+        await createEvidence(tx, otherOrder);
+
+      await tx.orderFulfillment.create({
+        data: {
+          orderId: order.id,
+          paymentId: payment.id,
+          settlementEventId: otherEvidence.event.id,
+          purchaseSnapshot: {},
+        },
+      });
+    }),
+    /Fulfillment requires matching settled sandbox payment/,
+  );
+});
+test("fulfillment protects the purchase snapshot", async (t) => {
+  await assert.rejects(
+    withServiceFixture(t, async (ctx) => {
+      const result = await settleSandboxPayment(
+        ctx.database,
+        ctx.event.id,
+      );
+
+      assert.equal(result.status, "settled");
+
+      await assertQueuedFulfillment(ctx);
+
+      await ctx.tx.orderFulfillment.update({
+        where: { orderId: ctx.order.id },
+        data: {
+          purchaseSnapshot: {
+            packageId: "manipulated-package",
+          },
+        },
+      });
+    }),
+    /Fulfillment identity is immutable/,
+  );
+});
+test("fulfillment does not backfill previously paid orders", async (t) => {
+  await withServiceFixture(t, async (ctx) => {
+    await ctx.tx.providerPayment.update({
+      where: { id: ctx.provider.id },
+      data: {
+        verificationStatus: "VERIFIED",
+        lastVerifiedAt: new Date(),
+        completedAt: new Date(),
+      },
+    });
+
+    await ctx.tx.paymentEvent.update({
+      where: { id: ctx.event.id },
+      data: {
+        processingStatus: "PROCESSED",
+        processedAt: new Date(),
+      },
+    });
+
+    await succeedPayment(
+      ctx.tx,
+      ctx.payment,
+      ctx.event,
+    );
+
+    await markPaid(ctx.tx, ctx.order);
+
+    const result = await settleSandboxPayment(
+      ctx.database,
+      ctx.event.id,
+    );
+
+    assert.equal(result.status, "already_settled");
+
+    const count = await ctx.tx.orderFulfillment.count({
+      where: { orderId: ctx.order.id },
+    });
+
+    assert.equal(count, 0);
+
+    await ctx.tx.$executeRaw`SET CONSTRAINTS ALL IMMEDIATE`;
+  });
+});
+
+async function verifyWorkerRecovery(database, { order, payment, event }) {
+  await database.$transaction(async (guard) => {
+    // Skip any unrelated jobs left by older test runs.
+    await guard.$queryRaw`
+      SELECT "orderId" FROM "OrderFulfillment"
+      WHERE "status" = 'QUEUED' AND "orderId" <> ${order.id}::uuid
+      FOR UPDATE
+    `;
+
+    const interrupted = new Error("Worker interrupted after writing a result");
+    const failingWorker = {
+      $transaction(callback, config) {
+        return database.$transaction(async (tx) => {
+          assert.equal((await callback(tx)).status, "completed");
+          assert.deepEqual(await processNextSimulatedFulfillment(database), { status: "empty" });
+          throw interrupted;
+        }, config);
+      },
+    };
+    await assert.rejects(processNextSimulatedFulfillment(failingWorker), (error) => error === interrupted);
+    await assertQueuedFulfillment({ tx: database, order, payment, event });
+    assert.equal(await database.proxyCredential.count({ where: { orderId: order.id } }), 0);
+
+    let backendTerminated = false;
+    const disconnectedWorker = {
+      $transaction(callback, config) {
+        return database.$transaction(async (tx) => {
+          const [{ pid }] = await tx.$queryRaw`SELECT pg_backend_pid() AS pid`;
+          assert.equal((await callback(tx)).status, "completed");
+          const [{ terminated }] = await database.$queryRaw`
+            SELECT pg_terminate_backend(${pid}::integer, 1000) AS terminated
+          `;
+          backendTerminated = terminated;
+        }, config);
+      },
+    };
+    await assert.rejects(processNextSimulatedFulfillment(disconnectedWorker));
+    assert.equal(backendTerminated, true);
+    await assertQueuedFulfillment({ tx: database, order, payment, event });
+    assert.equal(await database.proxyCredential.count({ where: { orderId: order.id } }), 0);
+
+    const results = await Promise.all([
+      processNextSimulatedFulfillment(database),
+      processNextSimulatedFulfillment(database),
+    ]);
+    const completed = {
+      status: "completed", orderId: order.id, simulatedReference: `simulated-${order.id}`,
+    };
+    assert.deepEqual(results.sort((a, b) => a.status.localeCompare(b.status)), [completed, { status: "empty" }]);
+    const job = await database.orderFulfillment.findUniqueOrThrow({ where: { orderId: order.id } });
+    assert.equal(job.status, "COMPLETED");
+    assert.equal(job.simulatedReference, completed.simulatedReference);
+    assert.ok(job.processedAt);
+    assert.equal(job.failureCode, null);
+    await assert.rejects(database.orderFulfillment.update({
+      where: { orderId: order.id }, data: { status: "QUEUED", simulatedReference: null, processedAt: null },
+    }), /Processed fulfillment is immutable/);
+  }, { timeout: 15_000 });
+}
+
+test("simulated fulfillment holds an invalid snapshot for review", async (t) => {
+  await withServiceFixture(t, async (ctx) => {
+    assert.equal((await settleSandboxPayment(ctx.database, ctx.event.id)).status, "settled");
+    await ctx.tx.orderFulfillment.update({
+      where: { orderId: ctx.order.id }, data: { createdAt: new Date(0) },
+    });
+    const worker = { $transaction: (callback) => callback(ctx.tx) };
+    assert.deepEqual(await processNextSimulatedFulfillment(worker), {
+      status: "review_required", orderId: ctx.order.id,
+    });
+    const job = await ctx.tx.orderFulfillment.findUniqueOrThrow({ where: { orderId: ctx.order.id } });
+    assert.equal(job.status, "REVIEW_REQUIRED");
+    assert.equal(job.failureCode, "INVALID_SNAPSHOT");
+    assert.equal(job.simulatedReference, null);
+    assert.ok(job.processedAt);
+  });
+});
+
+async function verifySupplierPurchaseRecovery(database, orderId) {
+  const purchases = await Promise.all([
+    prepareSupplierPurchase(database, orderId, 2100),
+    prepareSupplierPurchase(database, orderId, 2100),
+  ]);
+  assert.equal(purchases[0].idempotencyKey, `uniproxy-${orderId}`);
+  assert.deepEqual(purchases[0], purchases[1]);
+  await assert.rejects(prepareSupplierPurchase(database, orderId, 2000), /cost limit conflicts/);
+
+  let requests = 0;
+  let recovered = false;
+  let observation = { status: "unknown" };
+  const gateway = {
+    async purchase(input) {
+      requests++;
+      assert.equal(input.idempotencyKey, purchases[0].idempotencyKey);
+      assert.equal(input.maximumCostCents, 2100);
+      const row = await database.supplierPurchase.findUniqueOrThrow({ where: { orderId } });
+      assert.equal(row.status, "DISPATCHING");
+      assert.equal((await recoverInterruptedSupplierPurchase(database, orderId)).count, 0);
+      const later = new Date(Date.now() + 6 * 60_000);
+      assert.equal((await recoverInterruptedSupplierPurchase(database, orderId, later)).count, 1);
+      recovered = true;
+      throw new Error("Mock connection dropped after dispatch");
+    },
+    async lookup(key) {
+      assert.equal(key, purchases[0].idempotencyKey);
+      return observation;
+    },
+  };
+
+  const dispatched = await Promise.all([
+    dispatchSupplierPurchase(database, orderId, gateway),
+    dispatchSupplierPurchase(database, orderId, gateway),
+  ]);
+  assert.equal(requests, 1);
+  assert.equal(recovered, true);
+  assert.equal(dispatched.filter((result) => result?.status === "UNKNOWN").length, 1);
+  assert.ok(dispatched.includes(null));
+  assert.equal(await dispatchSupplierPurchase(database, orderId, gateway), null);
+
+  observation = { status: "confirmed", idempotencyKey: "unrelated", reference: "wrong-reference", costCents: 2000 };
+  assert.deepEqual(await reconcileSupplierPurchase(database, orderId, gateway), { status: "UNKNOWN" });
+  observation = { ...observation, idempotencyKey: purchases[0].idempotencyKey, costCents: 2101 };
+  assert.deepEqual(await reconcileSupplierPurchase(database, orderId, gateway), { status: "UNKNOWN" });
+  observation = { ...observation, reference: `mock-${orderId}`, costCents: 2000 };
+  assert.deepEqual(await reconcileSupplierPurchase(database, orderId, gateway), { status: "CONFIRMED" });
+  assert.equal(await dispatchSupplierPurchase(database, orderId, gateway), null);
+  assert.equal(requests, 1);
+}
+
+async function verifyCredentialDelivery(database, order) {
+  const customer = { id: order.customerId, role: "CUSTOMER" };
+  const envelope = await database.proxyCredential.findUniqueOrThrow({ where: { orderId: order.id } });
+  const delivery = await readCustomerProxyCredential(database, customer, order.id);
+  assert.equal(delivery.environment, "sandbox");
+  assert.equal(delivery.proxy.host, "proxy.uniproxy.invalid");
+  assert.match(delivery.proxy.username, /^[a-f0-9]{24}$/);
+  assert.match(delivery.proxy.password, /^[a-f0-9]{48}$/);
+  assert.equal(envelope.keyId, "test-key");
+  assert.equal(Buffer.from(envelope.ciphertext).includes(delivery.proxy.password), false);
+  assert.equal(await readCustomerProxyCredential(database, { ...customer, id: randomUUID() }, order.id), null);
+  assert.equal(await readCustomerProxyCredential(database, { ...customer, role: "ADMIN" }, order.id), null);
+  assert.equal(await readCustomerProxyCredential(database, customer, randomUUID()), null);
+
+  const originalKeyId = process.env.UNIPROXY_PROXY_CREDENTIAL_KEY_ID;
+  const originalKeys = process.env.UNIPROXY_PROXY_CREDENTIAL_KEYS;
+  const rotatedKeys = { ...JSON.parse(originalKeys), next: randomBytes(32).toString("hex") };
+  try {
+    process.env.UNIPROXY_PROXY_CREDENTIAL_KEY_ID = "next";
+    process.env.UNIPROXY_PROXY_CREDENTIAL_KEYS = JSON.stringify(rotatedKeys);
+    assert.deepEqual(await readCustomerProxyCredential(database, customer, order.id), delivery);
+
+    delete rotatedKeys[originalKeyId];
+    process.env.UNIPROXY_PROXY_CREDENTIAL_KEYS = JSON.stringify(rotatedKeys);
+    await assert.rejects(readCustomerProxyCredential(database, customer, order.id), /credentials are temporarily unavailable/);
+  } finally {
+    process.env.UNIPROXY_PROXY_CREDENTIAL_KEY_ID = originalKeyId;
+    process.env.UNIPROXY_PROXY_CREDENTIAL_KEYS = originalKeys;
+  }
+
+  const altered = { proxyCredential: { findFirst: async () => ({ ...envelope, expiresAt: new Date(envelope.expiresAt.getTime() + 1) }) } };
+  await assert.rejects(readCustomerProxyCredential(altered, customer, order.id), /credentials are temporarily unavailable/);
+  await database.$transaction(async (tx) => {
+    await tx.proxyCredential.update({
+      where: { orderId: order.id }, data: { createdAt: new Date(0), expiresAt: new Date(1) },
+    });
+    assert.equal(await readCustomerProxyCredential(tx, customer, order.id), null);
+  });
+}

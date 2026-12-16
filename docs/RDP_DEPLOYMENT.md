@@ -171,6 +171,7 @@ try {
 
 ```powershell
 Get-Service $pgService,UniProxyApp
+& "$app\deploy\windows\Test-Preview.ps1" -Port 3001
 Get-CimInstance Win32_Service -Filter "Name='UniProxyApp'" | Select-Object Name,State,StartMode,StartName
 Get-NetTCPConnection -State Listen -LocalPort 80,443,3000,3001,5432
 Invoke-Checked icacls.exe @("$app\.env")
@@ -187,3 +188,34 @@ Expect `127.0.0.1:3001` as UniProxy's only listener and automatic startup under 
 For `502` or startup failures, check the loopback response, the UniProxyApp logs under `C:\UniProxy\logs\app` and the Windows Application and System logs. For TLS issues, check DNS, port reachability and the existing Caddy logs. For database or sign-in failures, check migration status, PostgreSQL logs and service access to `.env`.
 
 To withdraw the preview, remove the single `import C:/UniProxy/caddy/UniProxy.caddyfile` line, validate and reload Caddy using the previous commands, then stop UniProxyApp and set its startup type to Manual. If the Caddyfile has had no other changes since the deployment, restoring `$caddyBackup` is an alternative to removing the import. Verify `https://paste.ad/` after restoring the configuration.
+
+The readiness script checks the storefront and the credential migration over loopback. A `503` means the app could not query the expected schema. The Caddy site fragment blocks public access to the readiness endpoint.
+
+## 7. Stage the optional simulation service
+
+The initial shared preview starts only UniProxyApp. Rehearse the optional worker in an isolated Windows environment using a migrated test database. Stage its WinSW files in Manual mode after the app dependencies are installed.
+
+```powershell
+& "$app\deploy\windows\Prepare-FulfillmentService.ps1" -DeploymentRoot $root -NodeExe $nodeExe -PostgresService $pgService
+Copy-Item -LiteralPath 'C:\Staging\WinSW-x64.exe' -Destination "$services\UniProxyFulfillment.exe"
+```
+
+Before installing in that isolated environment, run `npm.cmd run fulfillment:worker` from the app directory for a read-only queue count. The worker uses the app `.env` and the same Node version. If the rehearsal includes downloads, put the server-only keyring in that environment. Run the following from an elevated session on the isolated host.
+
+```powershell
+Invoke-Checked "$services\UniProxyFulfillment.exe" @('install')
+$workerAccount = 'NT SERVICE\UniProxyFulfillment'
+Invoke-Checked sc.exe @('config', 'UniProxyFulfillment', 'obj=', $workerAccount, 'start=', 'demand')
+Invoke-Checked icacls.exe @($root, '/grant:r', "$($workerAccount):RX")
+Invoke-Checked icacls.exe @($services, '/grant:r', "$($workerAccount):(OI)(CI)RX")
+Invoke-Checked icacls.exe @($app, '/grant:r', "$($workerAccount):(OI)(CI)RX")
+Invoke-Checked icacls.exe @("$root\logs", '/grant:r', "$($workerAccount):RX")
+Invoke-Checked icacls.exe @("$root\logs\fulfillment", '/grant:r', "$($workerAccount):(OI)(CI)M")
+if ($nodeDir -eq "$root\node24") {
+    Invoke-Checked icacls.exe @($nodeDir, '/grant:r', "$($workerAccount):(OI)(CI)RX")
+}
+Start-Service UniProxyFulfillment
+Get-Service UniProxyFulfillment
+```
+
+Check aggregate results in `C:\UniProxy\logs\fulfillment`. Stop the worker before a schema upgrade or application rollback. A stopped worker releases the claim on its interrupted transaction, so a later worker can resume from the queue. For an upgrade, preserve the restricted `.env`, take a PostgreSQL backup, stage the new release and record the application version and applied migrations together. Verify the replacement on loopback before reloading Caddy.

@@ -1,5 +1,6 @@
 
 import { getDatabase } from "../app/lib/db.server";
+import { markInterruptedSandboxInvoices } from "../app/lib/payments/payment-store.server";
 
 import {
   processSandboxReconciliationBatch,
@@ -85,11 +86,14 @@ async function main() {
 
     // Reconciliation mode.
     if (mode === "--run-sandbox") {
+      const { count: interruptedInvoices } = await markInterruptedSandboxInvoices(database);
       const totals = {
         scanned: 0,
         recorded: 0,
         reviewRequired: 0,
         alreadyProcessed: 0,
+        deferred: 0,
+        interruptedInvoices,
         failed: 0,
       };
 
@@ -104,6 +108,7 @@ async function main() {
         totals.recorded += result.recorded;
         totals.reviewRequired += result.reviewRequired;
         totals.alreadyProcessed += result.alreadyProcessed;
+        totals.deferred += result.deferred;
         totals.failed += result.failed;
 
         if (!result.nextCursor) break;

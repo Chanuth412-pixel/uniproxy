@@ -1,5 +1,7 @@
 import "server-only";
 
+import { readBoundedUtf8 } from "../http/body.server";
+
 const apiBaseUrl = "https://catproxies.com/api/v1/user";
 const defaultTimeoutMs = 10_000;
 const maxPackagePageSize = 100;
@@ -117,7 +119,7 @@ async function getJson(path: `/${string}`): Promise<unknown> {
       throw httpError(response.status);
     }
 
-    return await response.json();
+    return JSON.parse(await readBoundedUtf8(response, 1024 * 1024, controller.signal));
   } catch (error) {
     if (error instanceof CatProxiesError) throw error;
     if (controller.signal.aborted) throw new CatProxiesError("timeout");

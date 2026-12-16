@@ -22,6 +22,10 @@ import {
   PaymentPersistenceError,
 } from "./payment-store.server";
 
+import {
+  enqueueSandboxFulfillment,
+} from "../fulfillment/store.server";
+
 const uuidPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -234,6 +238,12 @@ export async function settleSandboxPayment(
       return review("provider_requires_review");
     }
 
+    const recordedRefund = await tx.paymentEvent.count({ where: {
+      environment: "SANDBOX", source: "RECONCILIATION", providerPaymentRecordId: provider.id,
+      payload: { path: ["payment_status"], equals: "refunded" },
+    } });
+    if (recordedRefund) return review("refunded_payment");
+
     const snapshot = attempt.requestSnapshot;
 
     if (
@@ -312,6 +322,32 @@ export async function settleSandboxPayment(
         status: "PAID",
       },
     });
+
+    // 5. Queue simulated fulfillment.
+// This must remain inside the settlement transaction.
+
+await enqueueSandboxFulfillment(tx, {
+  orderId: order.id,
+  paymentId: payment.id,
+  settlementEventId: event.id,
+
+  purchaseSnapshot: {
+    supplierPackageId: order.supplierPackageId,
+    packageId: order.packageId,
+    productType: order.productType,
+    configuration: order.configuration,
+    durationDays: order.durationDays,
+    bandwidthGb: order.bandwidthGb,
+    ipQuantity: order.ipQuantity,
+    countryAllocation: order.countryAllocation,
+    addOns: order.addOns,
+    catalogBasePriceCents: order.catalogBasePriceCents,
+    markupPercent: order.markupPercent.toString(),
+    sellingPriceCents: order.sellingPriceCents,
+    currency: order.currency,
+    pricingSource: order.pricingSource,
+  },
+});
 
     return {
       status: "settled" as const,

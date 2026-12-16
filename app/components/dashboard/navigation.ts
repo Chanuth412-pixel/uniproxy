@@ -1,13 +1,18 @@
 import type { IconName } from "../ui";
 
 export const dashboardLinks = {
-  overview: { href: "/dashboard", label: "Dashboard", icon: "dashboard" },
-  buy: { href: "/dashboard/buy", label: "Purchase Plans", icon: "cart" },
-  proxies: { href: "/dashboard/proxies", label: "Active Plans", icon: "server" },
-  orders: { href: "/dashboard/orders", label: "Orders", icon: "receipt" },
-  payments: { href: "/dashboard/payments", label: "Invoices", icon: "card" },
-  usage: { href: "/dashboard/usage", label: "Usage Statistics", icon: "chart" },
-  settings: { href: "/dashboard/settings", label: "My Account", icon: "user" },
-  support: { href: "/dashboard/support", label: "Support", icon: "message" },
-} as const satisfies Record<string, { href: string; label: string; icon: IconName }>;
+  overview: { href: "/dashboard", label: "Overview", tab: "Overview", icon: "dashboard" },
+  buy: { href: "/dashboard/buy", label: "Buy proxies", tab: "Buy", icon: "cart" },
+  proxies: { href: "/dashboard/proxies", label: "My proxies", tab: "Proxies", icon: "server" },
+  usage: { href: "/dashboard/usage", label: "Usage", tab: "Usage", icon: "chart" },
+  orders: { href: "/dashboard/orders", label: "Orders", tab: "Orders", icon: "receipt" },
+  payments: { href: "/dashboard/payments", label: "Invoices", tab: "Invoices", icon: "card" },
+  settings: { href: "/dashboard/settings", label: "Account", tab: "Account", icon: "user" },
+  support: { href: "/dashboard/support", label: "Support", tab: "Support", icon: "message" },
+} as const satisfies Record<string, { href: string; label: string; tab: string; icon: IconName }>;
 
+// Account lives in the account menu, so it is not a tab.
+export const dashboardTabs = [
+  dashboardLinks.overview, dashboardLinks.buy, dashboardLinks.proxies, dashboardLinks.usage,
+  dashboardLinks.orders, dashboardLinks.payments, dashboardLinks.support,
+] as const;

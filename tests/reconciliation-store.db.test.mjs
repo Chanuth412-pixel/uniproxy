@@ -39,7 +39,7 @@ const { reconcileSandboxPayment } =
 
 const secret = "mock-ipn-secret";
 
-async function setup(t) {
+async function setup(t, { saveInvoice = true } = {}) {
   const connectionString =
     process.env.PAYMENT_TEST_DATABASE_URL;
 
@@ -171,26 +171,28 @@ async function setup(t) {
     true,
   );
 
-  assert.equal(
-    await transitionInvoiceAttempt(
-      database,
-      attempt.id,
-      "SANDBOX",
-      {
-        from: "REQUESTING",
-        to: "CREATED",
-        invoice: {
-          id: invoiceId,
-          invoice_url:
-            "https://nowpayments.io/payment/?iid=123",
-          price_amount: "22.40",
-          price_currency: "usd",
-          pay_currency: null,
+  async function finishInvoice() {
+    assert.equal(
+      await transitionInvoiceAttempt(
+        database,
+        attempt.id,
+        "SANDBOX",
+        {
+          from: "REQUESTING",
+          to: "CREATED",
+          invoice: {
+            id: invoiceId,
+            invoice_url: "https://nowpayments.io/payment/?iid=123",
+            price_amount: "22.40",
+            price_currency: "usd",
+            pay_currency: null,
+          },
         },
-      },
-    ),
-    true,
-  );
+      ),
+      true,
+    );
+  }
+  if (saveInvoice) await finishInvoice();
 
   observation = {
     payment_id: providerPaymentId,
@@ -232,8 +234,19 @@ async function setup(t) {
     observation,
     providerPaymentId,
     createEvent,
+    finishInvoice,
   };
 }
+
+test("retries an authentic callback received before invoice persistence", async (t) => {
+  const { database, event, finishInvoice } = await setup(t, { saveInvoice: false });
+  assert.deepEqual(await reconcileSandboxPayment(database, event.id), {
+    status: "deferred", reason: "invoice_persistence_pending",
+  });
+  assert.equal((await database.paymentEvent.findUniqueOrThrow({ where: { id: event.id } })).processingStatus, "PENDING");
+  await finishInvoice();
+  assert.equal((await reconcileSandboxPayment(database, event.id)).status, "recorded");
+});
 
 test("stores reconciliation evidence without settling payment", async (t) => {
   const ctx = await setup(t);

@@ -340,3 +340,167 @@ test("rejects malformed markup and prices inconsistent with the listed price and
     assert.match(validatePayableOrderRequest(makeForm(), invalidCatalog).error, /invalid selling price/i);
   }
 });
+const { simulateSupplierPurchase } = loadModule(
+  "../app/lib/fulfillment/mock-supplier.server.ts",
+);
+
+const fulfillmentOrderId =
+  "7c0a455b-f22c-4191-9bc5-1a41b56f8928";
+
+function simulateOrder(order) {
+  return simulateSupplierPurchase({
+    orderId: fulfillmentOrderId,
+    executionMode: "SIMULATED",
+    purchaseSnapshot: order,
+  });
+}
+
+test("simulates an IPv6 bandwidth purchase", (t) => {
+  t.mock.method(globalThis, "fetch", () => {
+    assert.fail("Unexpected network request");
+  });
+
+  const { order, error } =
+    validatePayableOrderRequest(
+      makeForm(),
+      makeCatalog(),
+    );
+
+  assert.ok(order, error);
+
+  const result = simulateOrder(order);
+
+  assert.equal(result.executionMode, "SIMULATED");
+  assert.equal(result.purchase.productType, "IPV6");
+  assert.equal(result.purchase.variantId, "traffic");
+  assert.equal(result.purchase.bandwidthGb, 100);
+  assert.equal(result.purchase.speedMbps, null);
+  assert.equal(
+    result.purchase.supplierPackageId,
+    traffic.id,
+  );
+
+  assert.deepEqual(simulateOrder(order), result);
+});
+
+test("simulates an IPv6 unlimited purchase", () => {
+  const { order, error } =
+    validatePayableOrderRequest(
+      makeForm(`${speedSelection}&quoted=6720`),
+      makeCatalog(),
+    );
+
+  assert.ok(order, error);
+
+  const result = simulateOrder(order);
+
+  assert.equal(result.purchase.variantId, "speed");
+  assert.equal(result.purchase.speedMbps, 60);
+  assert.equal(result.purchase.durationDays, 7);
+  assert.equal(result.purchase.bandwidthGb, 0);
+});
+
+test("simulates a Datacenter purchase with allocation", () => {
+  const catalog = makeCatalog([
+    { ...datacenter, price: 37.06 },
+  ]);
+
+  const form = makeForm(
+    "product=datacenter&plan=datacenter" +
+    "&offer=30.1000.1000&extra=priority:1" +
+    "&quoted=5188",
+  );
+
+  form.set("allocation.us", "600");
+  form.set("allocation.br", "400");
+
+  const { order, error } =
+    validatePayableOrderRequest(form, catalog);
+
+  assert.ok(order, error);
+
+  const result = simulateOrder(order);
+
+  assert.equal(
+    result.purchase.productType,
+    "DATACENTER",
+  );
+
+  assert.equal(result.purchase.ipQuantity, 1000);
+
+  assert.deepEqual(
+    result.purchase.countryAllocation,
+    { US: 600, BR: 400 },
+  );
+
+  assert.deepEqual(
+    result.purchase.addOnIds,
+    ["priority"],
+  );
+  assert.throws(() => simulateOrder({ ...order, addOns: [{ id: "unavailable", count: 1, percent: 25 }] }),
+    /Invalid fulfillment snapshot/);
+  assert.throws(() => simulateOrder({ ...order,
+    packageId: "30.1000.100", ipQuantity: 100, countryAllocation: { US: 100 },
+    addOns: [{ id: "concurrency", count: 1, percent: 25 }],
+  }), /Invalid fulfillment snapshot/);
+});
+
+test("simulated fulfillment rejects invalid snapshots", () => {
+  const { order, error } =
+    validatePayableOrderRequest(
+      makeForm(),
+      makeCatalog(),
+    );
+
+  assert.ok(order, error);
+
+  for (const overrides of [
+    { supplierPackageId: null },
+    { supplierPackageId: "" },
+    { pricingSource: "TEMPORARY_CATALOG" },
+    { sellingPriceCents: 1 },
+    { sellingPriceCents: 2241 },
+    { markupPercent: "0" },
+    { durationDays: -1 },
+    { bandwidthGb: -100 },
+    { countryAllocation: { US: 100 } },
+    { ipQuantity: 100 },
+    { productType: "RESIDENTIAL" },
+    { configuration: {} },
+  ]) {
+    assert.throws(
+      () => simulateOrder({ ...order, ...overrides }),
+      /Invalid fulfillment snapshot/,
+    );
+  }
+});
+
+test("simulated fulfillment blocks real purchasing mode", () => {
+  const { order, error } =
+    validatePayableOrderRequest(
+      makeForm(),
+      makeCatalog(),
+    );
+
+  assert.ok(order, error);
+
+  assert.throws(
+    () => simulateSupplierPurchase({
+      orderId: fulfillmentOrderId,
+      executionMode: "LIVE",
+      purchaseSnapshot: order,
+    }),
+    /Only simulated fulfillment is supported/,
+  );
+});
+
+test("simulated fulfillment rejects an invalid order ID", () => {
+  assert.throws(
+    () => simulateSupplierPurchase({
+      orderId: "invalid",
+      executionMode: "SIMULATED",
+      purchaseSnapshot: {},
+    }),
+    /Invalid fulfillment order ID/,
+  );
+});
