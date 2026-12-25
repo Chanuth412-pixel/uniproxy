@@ -1,24 +1,26 @@
 import { Suspense } from "react";
 import { Hero, NetworkStats } from "../components/home/hero";
-import { NetworkSections, ProxyOverview, UnlimitedIpv6Section } from "../components/home/network-sections";
+import { NetworkSections, UnlimitedIpv6Section } from "../components/home/network-sections";
 import { PricingPreview } from "../components/home/pricing-preview";
 import { ProxyProducts } from "../components/home/proxy-products";
 import { getStorefrontCatalog } from "../lib/catalog/catalog-source.server";
+import { showCatalogDiagnostics } from "../components/catalog/diagnostics";
 
 async function HomeCatalogSections() {
   const catalog = await getStorefrontCatalog();
   if (!catalog.homepageProducts || catalog.homepageProducts.length === 0) {
     return <section className="section shell config-unavailable" role="status">
       {catalog.source === "catproxies" && !catalog.products
-        ? "The live catalog is temporarily unavailable. Temporary packages are not being substituted."
-        : "There are no packages available in the selected catalog."}
+        ? "Pricing is temporarily unavailable. Please check back shortly."
+        : "No packages are available right now."}
     </section>;
   }
   return (
     <>
-      <p className="catalog-pricing-source">{catalog.source === "catproxies"
-        ? `Live supplier catalog${catalog.freshness === "stale" ? " · showing a recent cached snapshot; checkout requires fresh data" : ""}`
-        : "Temporary catalog"}</p>
+      {catalog.source === "catproxies" && catalog.freshness === "stale" && (
+        <p className="catalog-pricing-source" role="status">These prices may be out of date. Please check back for current prices before continuing.</p>
+      )}
+      {showCatalogDiagnostics && catalog.source !== "catproxies" && <p className="catalog-pricing-source">[dev] Temporary catalog</p>}
       <ProxyProducts products={catalog.homepageProducts} />
       <PricingPreview products={catalog.homepageProducts} catalogSource={catalog.source} />
     </>
@@ -40,7 +42,6 @@ export default function Home() {
     <main id="main">
       <Hero />
       <NetworkStats />
-      <ProxyOverview />
       <Suspense fallback={<CatalogLoading />}><HomeCatalogSections /></Suspense>
       <NetworkSections unlimitedSection={<Suspense fallback={null}><HomeUnlimitedIpv6 /></Suspense>} />
     </main>

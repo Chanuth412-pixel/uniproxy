@@ -9,6 +9,7 @@ import {
 import { products, type ProductId } from "../../lib/catalog/products";
 import type { CatalogSource, Choice, Offer, PublicProduct, Variant } from "../../lib/catalog/types";
 import { ButtonLink, CheckList, Icon, IconTile } from "../ui";
+import { showCatalogDiagnostics } from "./diagnostics";
 import { ExtraControls, LocationFields, QuantityControl, RadioChoices } from "./config-controls";
 
 function captionFor(offer: Offer, groupId: string, locationKind?: Variant["locations"]) {
@@ -120,7 +121,7 @@ function DurationCards({ productId, variant, offer, select, checkoutPath, dashbo
               {speed && <p className="quote-description">{speed} fixed speed</p>}
               <PriceBox totalCents={current.totalCents} basis={current.basis} />
               {!dashboard && <CheckList items={variant.includes} />}
-              <ButtonLink href={checkoutHrefAt(checkoutPath, productId, variant.id, current.id, {}, undefined, current.totalCents)}>Preview checkout<span className="sr-only"> for {duration.label}</span></ButtonLink>
+              <ButtonLink href={checkoutHrefAt(checkoutPath, productId, variant.id, current.id, {}, undefined, current.totalCents)}>Review order<span className="sr-only"> for {duration.label}</span></ButtonLink>
             </article>
           );
         })}
@@ -157,7 +158,7 @@ function DatacenterSummary({ variant, offer, totalCents, action, catalogSource }
             )}
           </dl>
           {action}
-          <p className="summary-footnote">USD · {catalogSource === "catproxies" ? "live catalog preview" : "temporary catalog"}</p>
+          <p className="summary-footnote">Prices in USD{showCatalogDiagnostics && ` · [dev] ${catalogSource === "catproxies" ? "live catalog" : "temporary catalog"}`}</p>
         </div>
       </section>
       <PlanIncludes variant={variant} />
@@ -195,7 +196,7 @@ function SelectedPlan({ variant, productId, initial, checkoutPath, dashboard, ca
   const { totalCents } = calculateQuote(offer, variant, extras);
   const activeExtras = normalizeExtraSelections(offer, variant, extras);
   const confirmedLocation = extras.carrier ? location : { ...location, carrier: "" };
-  const checkoutAction = <ButtonLink href={checkoutHrefAt(checkoutPath, productId, variant.id, offer.id, activeExtras, confirmedLocation, totalCents)}>Preview checkout</ButtonLink>;
+  const checkoutAction = <ButtonLink href={checkoutHrefAt(checkoutPath, productId, variant.id, offer.id, activeExtras, confirmedLocation, totalCents)}>Review order</ButtonLink>;
   const extraControls = variant.extras && (
     <ExtraControls offer={offer} extras={variant.extras} selected={extras}
       onSelect={(id, count) => setExtras((current) => ({ ...current, [id]: count }))} />
@@ -243,7 +244,7 @@ function SelectedPlan({ variant, productId, initial, checkoutPath, dashboard, ca
   const topGroups = variant.groups.map((group, index) => group.display === "segment" ? index : -1).filter((index) => index >= 0);
   const descriptions = variant.groups.filter(({ id }) => !["traffic", "ips"].includes(id)).map((group) => optionLabel(group, offer));
   if (variant.fixedTerm) descriptions.push(variant.fixedTerm);
-  const checkoutHint = variant.locations === "dedicated" && !location.country ? "Choose a country to preview checkout." : null;
+  const checkoutHint = variant.locations === "dedicated" && !location.country ? "Choose a country to review your order." : null;
 
   return (
     <>
@@ -264,7 +265,7 @@ function SelectedPlan({ variant, productId, initial, checkoutPath, dashboard, ca
           )}
         </div>
         <article className="pricing-summary surface">
-          <div className="pricing-summary-top"><span>{variant.label}</span><span className="price-chip">Your selection</span></div>
+          <div className="pricing-summary-top"><span>{variant.label}</span></div>
           <h3>{getOfferTitle(variant, offer)}</h3>
           {descriptions.length > 0 && <p className="quote-description">{descriptions.join(" · ")}</p>}
           <PriceBox totalCents={totalCents} basis={offer.basis} />
@@ -273,7 +274,7 @@ function SelectedPlan({ variant, productId, initial, checkoutPath, dashboard, ca
           {checkoutHint
             ? <p className="pricing-note" role="status"><Icon name="pin" /><span>{checkoutHint}</span></p>
             : checkoutAction}
-          <p className="summary-footnote">USD · {catalogSource === "catproxies" ? "live catalog preview" : "temporary catalog"}</p>
+          <p className="summary-footnote">Prices in USD{showCatalogDiagnostics && ` · [dev] ${catalogSource === "catproxies" ? "live catalog" : "temporary catalog"}`}</p>
         </article>
       </div>
     </>

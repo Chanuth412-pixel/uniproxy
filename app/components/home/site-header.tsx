@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
+import { useSelectedLayoutSegment } from "next/navigation";
 import { AccountNavigationContext } from "../auth/account-links";
 import { toggleColorTheme } from "../theme";
 import { Brand, ButtonLink, Icon, IconTile, PageLink, type IconName } from "../ui";
@@ -26,6 +27,7 @@ const menuLinks: Record<MenuName, readonly MenuItem[]> = {
 };
 
 export function SiteHeader({ desktopAccount, mobileAccount }: { desktopAccount: ReactNode; mobileAccount: ReactNode }) {
+  const segment = useSelectedLayoutSegment();
   const [activeMenu, setActiveMenu] = useState<MenuName | null>(null);
   const [mobileOpen, setMobileOpen] = useState(false);
   const header = useRef<HTMLElement>(null);
@@ -109,16 +111,16 @@ export function SiteHeader({ desktopAccount, mobileAccount }: { desktopAccount: 
         }}
       >
         <div className="announcement">
-          <span className="announcement-title"><Icon name="bolt" /> UniProxy Network</span>
-          <span className="announcement-note">Datacenter and IPv6 proxies</span>
-          <ButtonLink href="/pricing" arrow>Explore plans</ButtonLink>
+          <span className="announcement-title">Unlimited IPv6</span>
+          <span className="announcement-note">A fixed daily, weekly or monthly price with no per-GB billing</span>
+          <ButtonLink href={`${productHref("ipv6")}#pricing`} arrow>See plans</ButtonLink>
         </div>
         <div className="site-navbar">
           <div className="shell navbar-inner">
-            <Brand />
+            <Brand masked />
             <nav aria-label="Main navigation" id="main-navigation" className="main-navigation" data-mobile-open={mobileOpen}>
               {menu("Proxies")}
-              <Link href="/pricing" className="nav-link nav-pricing" onClick={closeMenus} onPointerEnter={() => { if (!mobileOpen) setActiveMenu(null); }}>Pricing</Link>
+              <Link href="/pricing" className="nav-link nav-pricing" aria-current={segment === "pricing" ? "page" : undefined} onClick={closeMenus} onPointerEnter={() => { if (!mobileOpen) setActiveMenu(null); }}>Pricing</Link>
               {menu("Use Cases")}
               {menu("Resources")}
               <a href="#contact" className="nav-link" onClick={closeMenus} onPointerEnter={() => { if (!mobileOpen) setActiveMenu(null); }}>Contact</a>

@@ -1,12 +1,13 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { FaqSection } from "../../components/faq-section";
-import { ButtonLink, IconTile, PageLink, SectionHeading } from "../../components/ui";
+import { ButtonLink, PageLink, SectionHeading } from "../../components/ui";
 import { PricingTabs } from "../../components/catalog/pricing-tabs";
 import { contactHref } from "../../components/home/content";
 import { getStartingTotal } from "../../lib/catalog/catalog.server";
 import { getStorefrontCatalog } from "../../lib/catalog/catalog-source.server";
-import { formatTotal } from "../../lib/catalog/pricing";
+import { showCatalogDiagnostics } from "../../components/catalog/diagnostics";
+import { formatTotal, minimumSellingCents } from "../../lib/catalog/pricing";
 import { productHref, products, type ProductId } from "../../lib/catalog/products";
 
 export const metadata: Metadata = {
@@ -16,9 +17,9 @@ export const metadata: Metadata = {
 
 const questions = [
   ["How do I compare proxy plans?", "Choose the proxy type, then select the options shown for that product. The configurator updates the estimated total and displays the effective price per GB, IP or day where it applies."],
-  ["What is the smallest order?", "The preview shows packages with a selling total of at least $10 USD. Minimum quantities can vary by product, billing term and package."],
-  ["How are the plan types billed?", "Datacenter plans are priced by IP count, bandwidth and term. IPv6 pricing follows the packages currently listed in the selected catalog."],
-  ["Are these live prices?", "The catalog can use temporary prices or read-only live supplier prices, depending on the server configuration. Checkout previews do not take payment."],
+  ["What is the smallest order?", `Packages start at ${formatTotal(minimumSellingCents)} USD. Minimum quantities vary by product, term and package.`],
+  ["How are the plan types billed?", "Datacenter plans are priced by IP count, bandwidth and term. IPv6 plans are priced by traffic package or by speed and term."],
+  ["Are these prices final?", "Prices are estimates in USD. Review your selection and total before placing an order."],
 ] as const;
 
 const comparisons = [
@@ -28,18 +29,18 @@ const comparisons = [
 ] as const;
 
 function comparisonLink(id: ProductId) {
-  return id === "dedicated" ? "Configure dedicated ISP" : `Explore ${products[id].label.toLowerCase()}`;
+  return id === "dedicated" ? "Configure dedicated ISP" : `View ${products[id].label} plans`;
 }
 
 async function PricingTabsCatalog() {
   const catalog = await getStorefrontCatalog();
   if (!catalog.products) {
     return <p className="surface config-unavailable" role="status">
-      The live catalog is temporarily unavailable. Temporary packages are not being substituted.
+      Pricing is temporarily unavailable. Please check back shortly.
     </p>;
   }
   if (!catalog.products.length) {
-    return <p className="surface config-unavailable" role="status">There are no packages available in the selected catalog.</p>;
+    return <p className="surface config-unavailable" role="status">No packages are available right now.</p>;
   }
 
   const tabs = catalog.products.map((product) => {
@@ -50,9 +51,12 @@ async function PricingTabsCatalog() {
   return (
     <>
       <PricingTabs tabs={tabs} catalogSource={catalog.source} />
-      <p className="catalog-pricing-source">{catalog.source === "catproxies"
-        ? `Live supplier catalog · provisional price preview${catalog.freshness === "stale" ? " · showing a recent cached snapshot; checkout requires fresh data" : ""}`
-        : "Temporary catalog · Checkout preview only"}</p>
+      {catalog.source === "catproxies" && catalog.freshness === "stale" && (
+        <p className="catalog-pricing-source" role="status">These prices may be out of date. Please check back for current prices before continuing.</p>
+      )}
+      {showCatalogDiagnostics && (
+        <p className="catalog-pricing-source">[dev] {catalog.source === "catproxies" ? "Live supplier catalog" : "Temporary catalog · checkout preview only"}</p>
+      )}
     </>
   );
 }
@@ -93,7 +97,6 @@ async function PricingComparison() {
             const copy = products[product.id];
             return (
               <article className="surface compare-card" key={product.id} data-tone={copy.tone}>
-                <IconTile icon={copy.icon} />
                 <h3>{copy.name}</h3><p>{caption}</p>
                 <dl>
                   {comparisons.map(({ label, field }) => <div key={field}><dt>{label}</dt><dd>{copy[field]}</dd></div>)}
@@ -114,9 +117,8 @@ export default function PricingPage() {
       <section className="catalog-price-intro">
         <div className="shell pricing-shell">
           <div className="catalog-title">
-            <span className="eyebrow">Pricing preview</span>
             <h1>Proxy pricing for <em>Datacenter and IPv6</em></h1>
-            <p>Choose a proxy type, then set the traffic, term or IP count for your workload. All prices are estimates in USD.</p>
+            <p>Choose a proxy type, then set the IP count, traffic and term. Prices are in USD and the total updates as you go.</p>
           </div>
           <Suspense fallback={<p className="surface config-unavailable" role="status" aria-busy="true">Loading pricing packages…</p>}>
             <PricingTabsCatalog />
@@ -131,7 +133,6 @@ export default function PricingPage() {
       <section className="section section--compact unlimited-section">
         <div className="shell pricing-shell">
           <div className="surface catalog-callout">
-            <IconTile icon="message" />
             <div><h2>Planning for higher volume?</h2><p>Tell us the proxy type, traffic and coverage your project needs.</p></div>
             <ButtonLink href={contactHref} variant="secondary">Contact sales</ButtonLink>
           </div>

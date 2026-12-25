@@ -33,7 +33,7 @@ async function CheckoutAccountLinks({ query, liveCatalog }: { query: URLSearchPa
 
   if (user) {
     return user.role === "CUSTOMER"
-      ? <ButtonLink href={`/dashboard/buy/checkout?${query}`}>{liveCatalog ? "Continue to live preview" : "Continue to test checkout"}</ButtonLink>
+      ? <ButtonLink href={`/dashboard/buy/checkout?${query}`}>{process.env.NODE_ENV === "production" ? "Continue to your account" : liveCatalog ? "Continue to live preview" : "Continue to test checkout"}</ButtonLink>
       : <ButtonLink href="/admin">Go to your account</ButtonLink>;
   }
 
@@ -49,7 +49,7 @@ async function CheckoutSelection({ searchParams }: CheckoutProps) {
   const query = toCheckoutQuery(await searchParams);
   const catalog = await getCheckoutCatalog();
   if (!catalog.catalog) {
-    return <CheckoutState empty={false} message="The live catalog is unavailable or stale. Temporary packages are not substituted." />;
+    return <CheckoutState empty={false} message="The current price is unavailable. Please check back shortly." />;
   }
   const context = getCheckoutContext(query, catalog.catalog, catalog.source);
   if (!context) return <CheckoutState empty={query.size === 0} />;
@@ -58,11 +58,13 @@ async function CheckoutSelection({ searchParams }: CheckoutProps) {
     ? await getStorefrontDatacenterLocations()
     : null;
 
-  const description = catalog.source === "catproxies"
-    ? "Live supplier catalog preview using provisional listed-price pricing. No purchase or payment is placed."
-    : "Temporary catalog estimate. Test orders are non-payable and are not fulfilled.";
+  const description = process.env.NODE_ENV === "production"
+    ? "Review this estimate. No payment is taken here."
+    : catalog.source === "catproxies"
+      ? "Live supplier catalog preview using provisional listed-price pricing. No purchase or payment is placed."
+      : "Temporary catalog estimate. Test orders are non-payable and are not fulfilled.";
   return (
-    <CheckoutQuote context={context} description={description}
+    <CheckoutQuote context={context} description={description} showCatalogSource={process.env.NODE_ENV !== "production"}
       allocationLocations={stock?.locations}
       availabilityAction={id === "datacenter" && !context.quoteNeedsConfirmation ? checkDatacenterAvailability : undefined}
       availabilityIdempotencyKey={id === "datacenter" && !context.quoteNeedsConfirmation ? randomUUID() : undefined}

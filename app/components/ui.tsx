@@ -50,10 +50,10 @@ export function Icon({ name, className }: { name: IconName; className?: string }
   );
 }
 
-export function Brand() {
+export function Brand({ masked = false }: { masked?: boolean }) {
   return (
     <Link href="/" className="brand" aria-label="UniProxy home">
-      <Image src="/branding/logo.png" width={38} height={38} alt="" unoptimized />
+      {masked ? <span className="brand-mark" aria-hidden="true" /> : <Image src="/branding/logo.png" width={38} height={38} alt="" unoptimized />}
       <span>Uni<span>Proxy</span></span>
     </Link>
   );
@@ -72,7 +72,7 @@ export function ButtonLink({ href, children, variant = "primary", arrow = false 
 }) {
   return (
     <PageLink href={href} className={`button button--${variant}`}>
-      {children}{arrow && <Icon name="arrow" />}
+      {children}{arrow && <Icon name="arrow" className="button-arrow" />}
     </PageLink>
   );
 }
@@ -81,9 +81,14 @@ export function IconTile({ icon }: { icon: IconName }) {
   return <span className="icon-tile"><Icon name={icon} /></span>;
 }
 
-export function SectionHeading({ label, title, children }: { label: string; title: string; children?: ReactNode }) {
+export function SectionHeading({ label, title, children, align = "center" }: {
+  label: string;
+  title: string;
+  children?: ReactNode;
+  align?: "center" | "start";
+}) {
   return (
-    <div className="section-heading">
+    <div className="section-heading" data-align={align}>
       <span className="eyebrow">{label}</span>
       <h2>{title}</h2>
       {children && <p>{children}</p>}

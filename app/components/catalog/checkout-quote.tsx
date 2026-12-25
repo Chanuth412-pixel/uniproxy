@@ -8,13 +8,14 @@ import { DatacenterAllocation, DatacenterAllocationProvider } from "./datacenter
 
 type CheckoutContext = NonNullable<ReturnType<typeof getCheckoutContext>>;
 
-export function CheckoutQuote({ context, description, children, forOrder = false, forSandbox = false, allocationLocations, reconfirmHref,
+export function CheckoutQuote({ context, description, children, forOrder = false, forSandbox = false, showCatalogSource = true, allocationLocations, reconfirmHref,
   availabilityAction, availabilityIdempotencyKey }: {
   context: CheckoutContext;
   description: string;
   children: ReactNode;
   forOrder?: boolean;
   forSandbox?: boolean;
+  showCatalogSource?: boolean;
   allocationLocations?: readonly Location[];
   reconfirmHref?: string;
   availabilityAction?: (
@@ -47,7 +48,7 @@ export function CheckoutQuote({ context, description, children, forOrder = false
           selection={context.query.toString()} idempotencyKey={availabilityIdempotencyKey} />}
       </section>
       <section className="surface pricing-summary checkout-total" aria-labelledby="checkout-total">
-        <div className="pricing-summary-top"><span>Order summary</span><span className="price-chip">{context.source === "catproxies" ? "Live preview" : "Temporary estimate"}</span></div>
+        <div className="pricing-summary-top"><span>Order summary</span><span className="price-chip">{showCatalogSource && process.env.NODE_ENV !== "production" ? (context.source === "catproxies" ? "[dev] Live preview" : "[dev] Temporary estimate") : "Estimate"}</span></div>
         <h2 id="checkout-total">Estimated total</h2>
         <div className="price-total">
           <div><span>USD</span><strong data-testid="checkout-selling-total">{formatTotal(totalCents)}</strong></div>
@@ -57,7 +58,7 @@ export function CheckoutQuote({ context, description, children, forOrder = false
         {context.quoteNeedsConfirmation
           ? <div className="checkout-quote-changed" role="alert">
             <p>{context.quotedTotal === null
-              ? "Confirm this current live catalog price before continuing."
+              ? "Confirm the current price before continuing."
               : `The price changed from ${formatTotal(Number(context.quotedTotal))} to ${formatTotal(totalCents)}. Confirm the current quote to continue.`}</p>
             {reconfirmHref && <ButtonLink href={reconfirmHref}>Confirm current price</ButtonLink>}
           </div>

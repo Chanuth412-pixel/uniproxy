@@ -54,12 +54,11 @@
   background: var(--support-green);
   color: #fff;
   box-shadow: 0 8px 25px rgb(0 0 0 / 25%);
-  transition: background-color 160ms ease, transform 160ms ease;
+  transition: background-color var(--fast) var(--ease);
 }
 
 .support-widget__launcher:hover {
   background: #41965f;
-  transform: translateY(-2px);
 }
 
 .support-widget__badge {
@@ -98,7 +97,7 @@
   pointer-events: none;
   transform: translateY(14px) scale(0.98);
   transform-origin: bottom right;
-  transition: opacity 200ms ease, transform 230ms cubic-bezier(0.22, 1, 0.36, 1), visibility 0s linear 230ms;
+  transition: opacity var(--fast) var(--ease), transform var(--fast) var(--ease), visibility 0s var(--fast);
 }
 
 .support-widget__panel[data-open="true"] {
@@ -189,7 +188,7 @@
   padding: 18px 20px;
   color: var(--support-ink);
   text-align: start;
-  transition: box-shadow 160ms ease;
+  transition: box-shadow var(--fast) var(--ease);
 }
 
 .support-widget__team-card:hover {
@@ -292,7 +291,7 @@
   inline-size: 16px;
   block-size: 16px;
   color: var(--support-green-strong);
-  transition: transform 160ms ease;
+  transition: transform var(--fast) var(--ease);
 }
 
 .support-widget__faq button[aria-expanded="true"] svg {
