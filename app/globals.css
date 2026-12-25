@@ -19,6 +19,9 @@
   --violet: #c592f8;
   --amber: #f4aa64;
   --teal: #70cabb;
+  --ease: cubic-bezier(.2, .8, .2, 1);
+  --fast: 150ms;
+  --slow: 520ms;
   --radius: 16px;
   --header-height: 108px;
   --shell: 1220px;
@@ -34,21 +37,21 @@
   --border: #d4dfd8;
   --foreground: #182821;
   --muted: #4f6058;
-  --green: #267b42;
-  --green-bright: #477d1d;
-  --button-fill: #258044;
+  --green: #226d3a;
+  --green-bright: #3f711a;
+  --button-fill: #226d3a;
   --button-text: #fff;
   --blue: #3159bd;
   --coral: #a83e47;
   --violet: #7949a7;
-  --amber: #9d561d;
-  --teal: #26776f;
+  --amber: #874817;
+  --teal: #236b64;
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist), Arial, Helvetica, sans-serif;
+  --font-sans: var(--font-body), Arial, Helvetica, sans-serif;
 }
 
 html { scroll-behavior: smooth; }
@@ -56,7 +59,7 @@ body {
   margin: 0;
   background: var(--background);
   color: var(--foreground);
-  font-family: var(--font-geist, Arial), Helvetica, sans-serif;
+  font-family: var(--font-body, Arial), Helvetica, sans-serif;
   line-height: 1.5;
 }
 
@@ -98,7 +101,7 @@ main, [id] { scroll-margin-top: calc(var(--header-height) + 18px); }
   color: var(--foreground);
   font-size: 1.25rem;
   font-weight: 740;
-  letter-spacing: -.055em;
+  letter-spacing: -.02em;
   white-space: nowrap;
 }
 .brand > span > span { color: var(--green); }
@@ -117,14 +120,15 @@ main, [id] { scroll-margin-top: calc(var(--header-height) + 18px); }
   font-weight: 680;
   line-height: 1.2;
   text-align: center;
-  transition: background .2s ease, border-color .2s ease, box-shadow .2s ease;
+  transition: background-color var(--fast) var(--ease), border-color var(--fast) var(--ease);
 }
-.button svg { flex: none; width: 17px; height: 17px; transition: transform .2s ease; }
-.button:hover svg { transform: translateX(3px); }
+.button svg { flex: none; width: 17px; height: 17px; transition: transform var(--fast) var(--ease); }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .button:hover .button-arrow { transform: translateX(2px); }
+}
 .button--primary {
   color: var(--button-text);
   background: var(--button-fill);
-  box-shadow: 0 5px 18px color-mix(in srgb, var(--button-fill) 20%, transparent);
 }
 .button--primary:hover { background: color-mix(in srgb, var(--button-fill) 90%, var(--button-text)); }
 .button--secondary { color: var(--foreground); border-color: var(--border); background: var(--surface); }
@@ -142,7 +146,7 @@ main, [id] { scroll-margin-top: calc(var(--header-height) + 18px); }
   border-radius: 10px;
   background: var(--surface);
   color: var(--foreground);
-  transition: border-color .2s, background .2s;
+  transition: border-color var(--fast) var(--ease), background-color var(--fast) var(--ease);
 }
 .icon-button:hover { border-color: var(--green); background: var(--surface-raised); }
 .icon-button svg { width: 20px; height: 20px; }
@@ -161,10 +165,7 @@ main, [id] { scroll-margin-top: calc(var(--header-height) + 18px); }
 .eyebrow {
   display: inline-flex;
   align-items: center;
-  border-radius: 999px;
-  padding: 5px 12px;
   color: var(--green);
-  background: color-mix(in srgb, var(--green) 12%, transparent);
   font-size: .78rem;
   font-weight: 700;
   letter-spacing: .08em;
@@ -173,12 +174,14 @@ main, [id] { scroll-margin-top: calc(var(--header-height) + 18px); }
 .section-heading h2, .unlimited-card h2, .contact-inner h2 {
   margin-top: 13px;
   font-size: clamp(1.9rem, 4.1vw, 2.7rem);
-  font-weight: 680;
-  letter-spacing: -.045em;
+  font-weight: 600;
+  letter-spacing: -.02em;
   line-height: 1.13;
   text-wrap: balance;
 }
 .section-heading p { margin: 13px auto 0; color: var(--muted); font-size: 1.05rem; text-wrap: pretty; }
+.section-heading[data-align="start"] { max-width: 640px; margin: 0 0 36px; text-align: left; }
+.section-heading[data-align="start"] p { margin-inline: 0; }
 .check-list { display: grid; gap: 10px; }
 .check-list li { display: flex; gap: 9px; align-items: flex-start; }
 .check-list svg { flex: none; width: 17px; height: 17px; margin-top: .16em; color: var(--accent, var(--green)); }
@@ -190,9 +193,21 @@ main, [id] { scroll-margin-top: calc(var(--header-height) + 18px); }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
-    animation-duration: .01ms !important;
-    animation-iteration-count: 1 !important;
+    animation: none !important;
     scroll-behavior: auto !important;
-    transition-duration: .01ms !important;
+    transition: none !important;
   }
 }
+
+/* Typography: Instrument Sans for headings and large figures, Inter for everything else.
+   The dashboard keeps its own IBM Plex fonts. */
+h1, h2, h3, h4,
+.brand,
+.network-price strong, .network-stats dd, .hp-total strong, .price-total strong, .stats-grid dd {
+  font-family: var(--font-heading), var(--font-body), Arial, sans-serif;
+}
+.dash-root :is(h1, h2, h3, h4, .price-total strong) { font-family: inherit; }
+.dash-root .price-total strong { font-weight: 730; letter-spacing: -.045em; }
+.dash-root :is(.pricing-config-heading h3, .pricing-summary h3) { font-weight: 690; letter-spacing: -.03em; }
+.dash-root :is(.checkout-details h2, .checkout-total h2) { font-weight: 680; }
+.dash-root .brand { letter-spacing: -.055em; }

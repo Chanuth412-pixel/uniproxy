@@ -1,11 +1,12 @@
 "use client";
 
-import { useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent } from "react";
-import { ButtonLink, CheckList, Icon, IconTile, SectionHeading } from "../ui";
+import { useState, useSyncExternalStore, type KeyboardEvent } from "react";
+import { ButtonLink, PageLink, SectionHeading } from "../ui";
 import type { HomepageProduct } from "../../lib/catalog/catalog.server";
 import { checkoutHref } from "../../lib/catalog/checkout-link";
 import { formatRate, formatTotal } from "../../lib/catalog/pricing";
 import type { CatalogSource } from "../../lib/catalog/types";
+import { showCatalogDiagnostics } from "../catalog/diagnostics";
 
 function subscribeToHash(callback: () => void) {
   window.addEventListener("hashchange", callback);
@@ -24,60 +25,62 @@ function selectProduct(id: string) {
 function PricingPanel({ product, catalogSource }: { product: HomepageProduct; catalogSource: CatalogSource }) {
   const [option, setOption] = useState(product.defaultPackage);
   const selected = product.packages[option];
-  if (!selected) return <p className="surface config-unavailable" role="status">No preview packages are available.</p>;
+  if (!selected) return <p className="hp-unavailable" role="status">No packages are available for this network right now.</p>;
 
-  const showRateChart = product.unit === "GB";
-  const highestRate = Math.max(...product.packages.map(({ totalCents, rateBasis }) => totalCents / (rateBasis ?? 1)));
   const href = checkoutHref(product.id, product.variant, selected.id, {},
     product.id === "dedicated" ? { country: "us", city: "", carrier: "" } : undefined, selected.totalCents);
 
+  // Savings are worked out from the listed packages: each package's unit rate against the highest one shown.
+  const unitRates = product.packages.map((pack) => (pack.rateBasis ? pack.totalCents / pack.rateBasis : undefined));
+  const highestRate = Math.max(0, ...unitRates.filter((rate): rate is number => rate !== undefined));
+  const savingPercent = (rate?: number) => (rate && highestRate ? Math.round((1 - rate / highestRate) * 100) : 0);
+  const selectedRate = unitRates[option];
+  const baseline = product.packages[unitRates.indexOf(highestRate)];
+  const savingCents = selected.rateBasis && selectedRate ? Math.round(highestRate * selected.rateBasis - selected.totalCents) : 0;
+
   return (
-    <div className="pricing-layout" role="tabpanel" id="pricing-panel" aria-labelledby={`pricing-tab-${product.id}`} data-tone={product.tone}>
-      <div className="pricing-config surface">
-        <div className="pricing-config-heading">
-          <IconTile icon={product.icon} />
-          <div><h3>{product.name}</h3><p>{product.description}</p></div>
-        </div>
+    <div className="hp-panel" role="tabpanel" id="pricing-panel" aria-labelledby={`pricing-tab-${product.id}`}>
+      <div className="hp-options">
         <fieldset>
           <legend>{product.optionLabel}</legend>
-          <div className="package-grid">
-            {product.packages.map((pack, index) => (
-              <label className="package-option" key={pack.name}>
-                <input type="radio" name={`package-${product.id}`} checked={index === option} onChange={() => setOption(index)} />
-                <span><strong>{pack.name}</strong><small>{pack.rateBasis ? `${formatRate(pack.totalCents, pack.rateBasis)}/${product.unit}` : formatTotal(pack.totalCents)}</small></span>
-              </label>
-            ))}
+          <div className="hp-option-grid">
+            {product.packages.map((pack, index) => {
+              const saving = savingPercent(unitRates[index]);
+              return (
+                <label className="hp-option" key={pack.name}>
+                  <input type="radio" name={`package-${product.id}`} checked={index === option} onChange={() => setOption(index)} />
+                  <span>
+                    <span className="hp-option-top"><strong>{pack.name}</strong><i aria-hidden="true" /></span>
+                    <small>{pack.rateBasis ? `${formatRate(pack.totalCents, pack.rateBasis)} per ${product.unit}` : formatTotal(pack.totalCents)}</small>
+                    {saving > 0 && <em>Save {saving}%</em>}
+                  </span>
+                </label>
+              );
+            })}
           </div>
         </fieldset>
-        {showRateChart && (
-          <div className="price-chart">
-            <h4>Price per GB</h4>
-            <p>Larger packages have a lower rate.</p>
-            <div className="price-bars" aria-hidden="true">
-              {product.packages.map((pack, index) => (
-                <div key={pack.name} className="price-bar" data-selected={index === option} style={{ "--bar-size": `${(pack.totalCents / (pack.rateBasis ?? 1) / highestRate) * 100}%` } as CSSProperties}>
-                  <span>{formatRate(pack.totalCents, pack.rateBasis ?? 1)}</span><i /><small>{pack.name}</small>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-        <div className="pricing-note"><Icon name="checkCircle" /><span>
-          {catalogSource === "catproxies" ? "Provisional live supplier catalog price in USD." : "Temporary sample price in USD."}
-          {" "}Open the full pricing page for more plan options.
-        </span></div>
+        <p className="hp-note">
+          Prices in USD. The total is confirmed when you review the order. <PageLink href="/pricing">More options on the pricing page</PageLink>.
+          {showCatalogDiagnostics && ` [dev: ${catalogSource === "catproxies" ? "live supplier catalog" : "temporary catalog"}]`}
+        </p>
       </div>
-      <div className="pricing-summary surface">
-        <div className="pricing-summary-top"><span>{product.label}</span><span className="price-chip">Your selection</span></div>
-        <h3>{selected.name}</h3>
-        <div className="price-total" aria-live="polite">
-          <div><span>Estimated total</span><strong>{formatTotal(selected.totalCents)}</strong></div>
-          {selected.rateBasis && <span>{formatRate(selected.totalCents, selected.rateBasis)} per {product.unit}</span>}
+      <aside className="hp-summary" aria-label="Order summary">
+        <p className="hp-summary-label">Your order</p>
+        <dl className="hp-lines">
+          <div><dt>{product.label}</dt><dd>{selected.name}</dd></div>
+          {selected.rateBasis && selectedRate !== undefined && (
+            <div><dt>Rate</dt><dd>{formatRate(selected.totalCents, selected.rateBasis)} per {product.unit}</dd></div>
+          )}
+          {savingCents > 0 && (
+            <div className="hp-saving"><dt>Saved vs. {baseline?.name} rate</dt><dd>−{formatTotal(savingCents)}</dd></div>
+          )}
+        </dl>
+        <div className="hp-total" aria-live="polite">
+          <span>Estimated total</span>
+          <strong>{formatTotal(selected.totalCents)}</strong>
         </div>
-        <h4>What’s included</h4>
-        <CheckList items={product.features} />
-        <ButtonLink href={href} arrow>Preview checkout</ButtonLink>
-      </div>
+        <ButtonLink href={href} arrow>Review order</ButtonLink>
+      </aside>
     </div>
   );
 }
@@ -106,13 +109,13 @@ export function PricingPreview({ products, catalogSource = "temporary" }: {
   }
 
   return (
-    <section id="pricing" className="section pricing-section">
+    <section id="pricing" className="section home-pricing">
       {products.map(({ id }) => <span className="pricing-anchor" id={`pricing-${id}`} key={id} />)}
-      <div className="shell pricing-shell">
-        <SectionHeading label="Pricing preview" title="Find a proxy plan that fits">
-          Pick a proxy type and compare package sizes and estimated totals.
+      <div className="shell">
+        <SectionHeading label="Pricing" title="Compare packages">
+          Pick a package to see the total. Larger packages cost less per unit.
         </SectionHeading>
-        <div className="pricing-tabs surface" role="tablist" aria-label="Proxy types">
+        <div className="hp-tabs" role="tablist" aria-label="Proxy types">
           {products.map((product, index) => (
             <button
               type="button"
@@ -122,12 +125,11 @@ export function PricingPreview({ products, catalogSource = "temporary" }: {
               aria-selected={activeProduct.id === product.id}
               aria-controls={activeProduct.id === product.id ? "pricing-panel" : undefined}
               tabIndex={activeProduct.id === product.id ? 0 : -1}
-              data-tone={product.tone}
               onClick={() => selectProduct(product.id)}
               onKeyDown={(event) => handleTabKey(event, index)}
             >
-              <IconTile icon={product.icon} />
-              <span><strong>{product.label}</strong><small>{product.from}</small></span>
+              <strong>{product.label}</strong>
+              <span>{product.from}</span>
             </button>
           ))}
         </div>

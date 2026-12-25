@@ -1,0 +1,54 @@
+/* Light theme for the public site: "ink first, green only for actions".
+   Near-black text on a warm off-white page; the fox emerald (#0e7a47) is kept for
+   buttons, links, checkmarks and prices so the illustration and the UI share one green.
+   Loaded after the other stylesheets so it wins without editing them. The dashboard
+   (.dash-root) keeps its own palette. Dark mode is unchanged. */
+
+:root[data-theme="light"]:not(:has(.dash-root)) {
+  color-scheme: light;
+  --background: #fafaf8;      /* warm off-white page */
+  --hero-background: #fafaf8;
+  --nav-background: #ffffff;
+  --surface: #ffffff;         /* cards and panels */
+  --surface-raised: #f1f3f0;
+  --border: #e2e6e2;
+  --foreground: #111714;      /* near-black ink, 17:1 on the page */
+  --muted: #525b56;           /* secondary text, 7:1 on the page */
+  --green: #0e7a47;           /* fox emerald: links, checkmarks, prices (5.2:1) */
+  --green-bright: #0c6c3c;    /* deep emerald: hover and pressed */
+  --button-fill: #0e7a47;     /* white text on it: 5.4:1 */
+  --button-text: #ffffff;
+}
+
+/* Buttons darken to the deep emerald when hovered or pressed */
+:root[data-theme="light"]:not(:has(.dash-root)) .button--primary:hover { background: #0c6c3c; }
+
+/* The whole headline in ink; green is reserved for actions */
+:root[data-theme="light"] .hero h1 em {
+  color: var(--foreground);
+  background: none;
+  -webkit-text-fill-color: currentColor;
+}
+
+/* Dark top bar anchors the page */
+:root[data-theme="light"] .announcement {
+  color: #d9e5dd;
+  background: #111714;
+  border-bottom-color: #111714;
+}
+:root[data-theme="light"] .announcement-title { color: #ffffff; }
+:root[data-theme="light"] .announcement .button--primary {
+  color: #111714;
+  background: #ffffff;
+}
+:root[data-theme="light"] .announcement .button--primary:hover { background: #e6ece8; }
+
+/* The fox sits on a soft panel instead of floating on bare white */
+:root[data-theme="light"] .hero-visual {
+  padding: clamp(12px, 2vw, 24px);
+  border-radius: 20px;
+  background: #f0f3ef;
+}
+
+/* Product cards keep a white surface against the off-white page */
+:root[data-theme="light"] .hero { border-bottom-color: var(--border); }

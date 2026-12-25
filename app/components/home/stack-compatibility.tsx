@@ -76,13 +76,8 @@ export function StackCompatibility() {
     <section className="stack-compatibility" aria-labelledby="stack-compatibility-heading">
       <div className="shell">
         <div className="stack-compatibility__panel">
-          <div className="stack-compatibility__decoration" aria-hidden="true">
-            {Array.from({ length: 6 }, (_, index) => (
-              <span className="stack-compatibility__particle" key={index}><i /></span>
-            ))}
-          </div>
           <h2 className="stack-compatibility__heading" id="stack-compatibility-heading">
-            Compatible With Your Existing Stack
+            Works with the tools you already use
           </h2>
           <ul className="stack-compatibility__grid" role="list">
             {technologies.map((technology) => <StackTile key={technology.name} technology={technology} />)}

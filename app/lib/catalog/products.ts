@@ -178,9 +178,9 @@ export const products = {
     hero: ["Rotating", "IPv6 Proxies"],
     tone: "violet",
     icon: "network",
-    description: "Reach IPv6-enabled targets through 14 /32 subnets in four countries. Choose from the packages currently listed in the catalog; additional billing options appear only when available.",
+    description: "Reach IPv6-enabled targets through 14 /32 subnets in four countries. Buy a traffic package, or a fixed daily, weekly or monthly price at a set speed.",
     menuDescription: "Large address pools for IPv6-compatible workloads.",
-    highlights: ["Native IPv6 addresses", "Catalog-listed traffic options", "Rotating or static sessions", "HTTP and SOCKS5"],
+    highlights: ["Native IPv6 addresses", "Traffic packages or unlimited speed plans", "Rotating or static sessions", "HTTP and SOCKS5"],
     stats: [["14 /32", "Subnets"], ["4", "Countries"], ["1 Gbps", "Maximum listed speed"], ["HTTP / SOCKS5", "Protocols"]],
     featureHeading: "IPv6 capacity for compatible targets",
     features: [

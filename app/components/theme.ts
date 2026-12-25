@@ -5,12 +5,12 @@ function setColorTheme(theme: ColorTheme) {
   try { localStorage.setItem("uniproxy-theme", theme); } catch {}
 }
 
-// Public site: with no saved choice the page is dark.
+// The public site defaults to dark.
 export function toggleColorTheme() {
   setColorTheme(document.documentElement.dataset.theme === "light" ? "dark" : "light");
 }
 
-// Dashboard: with no saved choice the page is light.
+// The dashboard defaults to light.
 export function toggleDashboardTheme() {
   setColorTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
 }

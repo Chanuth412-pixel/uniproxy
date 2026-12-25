@@ -90,7 +90,7 @@ export const demoSupportConversation: SupportConversation = {
       simulated: true,
     },
   ],
-  unreadCount: 1,
+  unreadCount: 0,
 };
 
 export const demoSupportTransport: SupportTransport = {

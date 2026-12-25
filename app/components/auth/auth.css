@@ -41,7 +41,7 @@ body:has(#main.auth-page) :is(.site-header, .footer, .support-popover) { display
 }
 
 .auth-heading { margin: 24px 0 17px; }
-.auth-heading h1 { font-size: clamp(1.65rem, 5.5vw, 1.94rem); font-weight: 700; line-height: 1.16; letter-spacing: -.04em; }
+.auth-heading h1 { font-size: clamp(1.65rem, 5.5vw, 1.94rem); font-weight: 600; line-height: 1.16; letter-spacing: -.02em; }
 .auth-heading p { margin-top: 5px; color: var(--muted); font-size: .95rem; }
 
 .auth-selection {

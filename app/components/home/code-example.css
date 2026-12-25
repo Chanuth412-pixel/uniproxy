@@ -1,0 +1,26 @@
+/* ---------- Quick start example request (dark panel in both themes) ---------- */
+.code-example { margin: 28px 0 0; overflow: hidden; border: 1px solid #262d31; border-radius: 12px; background: #0e1214; box-shadow: 0 24px 48px -30px #000c; }
+.code-example-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 8px 0 6px; border-bottom: 1px solid #22292c; background: #13181b; }
+.code-example-tabs { display: flex; }
+.code-example-tabs button { position: relative; padding: 12px 12px 11px; border: 0; background: none; color: #8a958f; font: inherit; font-size: .8rem; font-weight: 600; line-height: 1; cursor: pointer; transition: color 150ms cubic-bezier(.2, .8, .2, 1); }
+.code-example-tabs button:hover { color: #e6ece8; }
+.code-example-tabs button[aria-pressed="true"] { color: #f2f6f3; }
+.code-example-tabs button::after { content: ""; position: absolute; right: 12px; bottom: -1px; left: 12px; height: 2px; border-radius: 2px; background: #5fd08a; opacity: 0; transform: scaleX(0); transition: transform 520ms cubic-bezier(.2, .8, .2, 1), opacity 150ms cubic-bezier(.2, .8, .2, 1); }
+.code-example-tabs button[aria-pressed="true"]::after { opacity: 1; transform: scaleX(1); }
+.code-example-copy { display: inline-flex; align-items: center; gap: 6px; padding: 6px 9px; border: 1px solid transparent; border-radius: 7px; background: none; color: #8a958f; font: inherit; font-size: .78rem; font-weight: 600; line-height: 1; white-space: nowrap; cursor: pointer; transition: color 150ms cubic-bezier(.2, .8, .2, 1), border-color 150ms cubic-bezier(.2, .8, .2, 1); }
+.code-example-copy:hover { border-color: #2c3438; color: #e6ece8; }
+.code-example-copy svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.code-example button:focus-visible { outline: 2px solid #5fd08a; outline-offset: -2px; border-radius: 6px; }
+.code-example pre { margin: 0; padding: 18px 20px 6px; overflow-x: auto; color: #dfe6e2; font: .84rem/1.75 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; tab-size: 2; }
+.code-example code { font: inherit; }
+.code-example .tk-kw { color: #c792ea; }
+.code-example .tk-fn { color: #82aaff; }
+.code-example .tk-str { color: #a5d6a7; }
+.code-example .tk-var { color: #ffcb6b; }
+.code-example .tk-dim { color: #7b8680; }
+.code-example figcaption { padding: 10px 20px 16px; color: #7b8680; font-size: .78rem; line-height: 1.5; }
+.code-example figcaption span { color: #ffcb6b; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+@media (max-width: 540px) {
+  .code-example pre { padding: 16px 16px 6px; font-size: .74rem; }
+  .code-example figcaption { padding-inline: 16px; }
+}

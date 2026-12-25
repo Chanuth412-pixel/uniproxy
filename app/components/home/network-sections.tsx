@@ -2,8 +2,9 @@ import Image from "next/image";
 import caseArt from "../../../public/uni-use-cases.webp";
 import type { ReactNode } from "react";
 import { FaqSection } from "../faq-section";
+import { CodeExample } from "./code-example";
 import { StackCompatibility } from "./stack-compatibility";
-import { ButtonLink, IconTile, SectionHeading } from "../ui";
+import { ButtonLink, Icon, SectionHeading } from "../ui";
 import { formatRate } from "../../lib/catalog/pricing";
 import { productHref, products } from "../../lib/catalog/products";
 import type { Variant } from "../../lib/catalog/types";
@@ -11,31 +12,32 @@ import { contactHref, trialHref, useCases } from "./content";
 
 const features = [
   { icon: "network", title: "Datacenter and IPv6 pools", description: "Choose server-hosted addresses or native IPv6 access for supported destinations." },
-  { icon: "pin", title: "Country targeting", description: "Choose from supported countries. Datacenter checkout lets you preview the IP allocation for each country." },
+  { icon: "pin", title: "Country targeting", description: "Choose the country for each order. Datacenter orders can split their IPs across several countries." },
   { icon: "activity", title: "Static and rotating sessions", description: "Rotate through the IP pool or keep the same address for a multi-step workflow." },
-  { icon: "bolt", title: "Flexible bandwidth", description: "Choose from the Datacenter and IPv6 packages currently listed in pricing." },
-  { icon: "code", title: "HTTP and SOCKS5", description: "Use standard proxy connections with command-line clients, browser testing tools and application code." },
+  { icon: "bolt", title: "Metered or unlimited traffic", description: "Buy a set amount of traffic, or an unlimited tier on eligible datacenter pool sizes and IPv6 speed plans." },
+  { icon: "code", title: "HTTP and SOCKS5", description: "Works with curl, browser automation, scraping frameworks and anything else that accepts a proxy URL. Datacenter also supports UDP." },
   { icon: "shield", title: "Credential-based access", description: "Authenticate with a username and password. Supported plans can also use IP allowlisting." },
 ] as const;
 
 const steps = [
   { title: "Request access", description: "Tell us what you’re building and where you need coverage.", icon: "mail" },
   { title: "Pick a plan", description: "Choose a proxy type and the traffic, duration or IP count your project needs.", icon: "layers" },
-  { title: "Configure your connection", description: "Add your proxy endpoint and credentials to an HTTP or SOCKS5 client.", icon: "code" },
+  { title: "Connect", description: "Copy the host, port and credentials from your dashboard into any HTTP or SOCKS5 client.", icon: "code" },
 ] as const;
 
 const questions = [
-  ["Which proxy types does UniProxy offer?", "UniProxy offers Datacenter proxies and IPv6 proxies. Browse the pricing page to compare eligible packages for both."],
+  ["Which proxy types does UniProxy offer?", "Datacenter and IPv6. Both are on the pricing page with their package sizes and terms."],
   ["What is the difference between rotating and static sessions?", "Rotating sessions use different addresses from the selected pool. Static sessions keep the same address for related requests."],
   ["When should I choose Datacenter or IPv6?", "Choose Datacenter for server-hosted IPs and configurable bandwidth. Choose IPv6 for targets that support IPv6 and workloads that benefit from a larger address space."],
-  ["Can I choose a location?", "Both products offer country targeting. The Datacenter checkout preview lets you allocate the selected IP count across supported countries."],
+  ["Can I choose a location?", "Yes, both products offer country targeting. On a datacenter order you can split the IP count across the countries in stock."],
   ["Which proxy protocols are supported?", "Both products support HTTP and SOCKS5. Datacenter packages also support UDP."],
-  ["How do I request a trial or confirm a price?", "Use the contact link for trial availability. The pricing page can show an estimate for a specific package."],
+  ["How do I request a trial or confirm a price?", "Email us to ask about a trial. The pricing page shows the total for any package before you order."],
 ] as const;
 
 export function UnlimitedIpv6Section({ variant }: { variant?: Variant }) {
   const offers = variant?.offers.filter(({ choices }) => choices.speed === "30") ?? [];
-  if (!offers.length) return null;
+  const speed = variant?.groups.find(({ id }) => id === "speed")?.options.find(({ id }) => id === "30");
+  if (!speed || !offers.length) return null;
   return (
     <section id="unlimited" className="section section--compact unlimited-section">
       <div className="shell">
@@ -47,25 +49,11 @@ export function UnlimitedIpv6Section({ variant }: { variant?: Variant }) {
             <ButtonLink href={`${productHref("ipv6")}#pricing`} arrow>Explore unlimited access</ButtonLink>
           </div>
           <div className="unlimited-rates">
-            <p>Estimated rates at 30 Mbps</p>
+            <p>Estimated rates at {speed.label}</p>
             <dl>{offers.map(({ id, totalCents, basis }) => basis && (
               <div key={id}><dt>{basis.amount} {basis.amount === 1 ? "day" : "days"}</dt><dd>{formatRate(totalCents, basis.amount, "day")}/day</dd></div>
             ))}</dl>
           </div>
-        </div>
-      </div>
-    </section>
-  );
-}
-
-export function ProxyOverview() {
-  return (
-    <section className="section section--compact proxy-overview">
-      <div className="shell">
-        <SectionHeading label="Proxy types" title="What are Datacenter and IPv6 proxies?" />
-        <div className="overview-grid">
-          <article className="surface"><IconTile icon="server" /><h3>Datacenter proxies</h3><p>Server-hosted IPs for high-throughput workloads. Choose the pool size, bandwidth allowance and term for your project.</p></article>
-          <article className="surface"><IconTile icon="network" /><h3>IPv6 proxies</h3><p>Native IPv6 addresses for compatible destinations. Configure from the packages currently listed in pricing.</p></article>
         </div>
       </div>
     </section>
@@ -77,32 +65,45 @@ export function NetworkSections({ unlimitedSection }: { unlimitedSection?: React
     <>
       <section id="features" className="section features">
         <div className="shell">
-          <SectionHeading label="Network features" title="Built for reliable proxy operations">
-            Control where requests come from, when addresses rotate and how your tools connect.
-          </SectionHeading>
-          <div className="feature-grid">
-            {features.map((feature) => <article className="surface feature-card" key={feature.title}><IconTile icon={feature.icon} /><h3>{feature.title}</h3><p>{feature.description}</p></article>)}
+          <div className="split-head">
+            <div><span className="eyebrow">Features</span><h2>What you get</h2></div>
+            <p>Choose where requests come from, when addresses rotate and how your tools connect.</p>
           </div>
+          <dl className="feat-list">
+            {features.map((feature) => (
+              <div key={feature.title}><dt><Icon name={feature.icon} />{feature.title}</dt><dd>{feature.description}</dd></div>
+            ))}
+          </dl>
         </div>
       </section>
       <section id="use-cases" className="section use-cases">
-        <div className="shell">
-          <SectionHeading label="Use cases" title="One network for work across markets">
-            Use location-specific connections to check what people see in different parts of the world.
-          </SectionHeading>
-          <div className="use-case-layout">
-            <Image src={caseArt} alt="" className="use-case-art" sizes="(max-width: 760px) min(90vw, 420px), 38vw" />
-            <div className="use-case-grid">
-              {useCases.map((item, index) => <article id={`use-case-${index + 1}`} className="surface use-case-card" key={item.title}><IconTile icon={item.icon} /><div><h3>{item.title}</h3><p>{item.description}</p></div></article>)}
-            </div>
+        <div className="shell uc-layout">
+          <div className="uc-panel"><Image src={caseArt} alt="" className="use-case-art" sizes="(max-width: 760px) min(90vw, 420px), 36vw" /></div>
+          <div>
+            <SectionHeading label="Use cases" title="Common uses" align="start">
+              Each request leaves from an IP in the country you choose, so you see what local visitors see.
+            </SectionHeading>
+            <ol className="uc-list">
+              {useCases.map((item, index) => (
+                <li id={`use-case-${index + 1}`} key={item.title}>
+                  <span aria-hidden="true">{String(index + 1).padStart(2, "0")}</span><h3>{item.title}</h3><p>{item.description}</p>
+                </li>
+              ))}
+            </ol>
           </div>
         </div>
       </section>
       <section id="quick-start" className="section section--compact quick-start">
-        <div className="shell">
-          <SectionHeading label="Quick start" title="From choosing a plan to your first request" />
-          <ol className="step-grid">
-            {steps.map((step) => <li key={step.title}><IconTile icon={step.icon} /><h3>{step.title}</h3><p>{step.description}</p></li>)}
+        <div className="shell qs-layout">
+          <div>
+            <SectionHeading label="Quick start" title="From choosing a plan to your first request" align="start" />
+            <ButtonLink href="/pricing" variant="secondary" arrow>See plans</ButtonLink>
+            <CodeExample />
+          </div>
+          <ol className="qs-steps">
+            {steps.map((step, index) => (
+              <li key={step.title}><span aria-hidden="true">{index + 1}</span><div><h3>{step.title}</h3><p>{step.description}</p></div></li>
+            ))}
           </ol>
         </div>
       </section>
@@ -125,9 +126,9 @@ export function NetworkSections({ unlimitedSection }: { unlimitedSection?: React
       <section className="section section--compact contact-cta">
         <div className="shell">
           <div className="contact-inner">
-            <h2>Try the UniProxy network</h2>
-            <p>Tell us what you’d like to test and where you need coverage.</p>
-            <div className="flex flex-wrap justify-center gap-3"><ButtonLink href={trialHref} arrow>Request a Free Trial</ButtonLink><ButtonLink href={contactHref} variant="secondary">Talk to Sales</ButtonLink></div>
+            <h2>Want to test before you buy?</h2>
+            <p>Tell us which sites and countries you need, and we’ll reply about trial availability.</p>
+            <div className="flex flex-wrap justify-center gap-3"><ButtonLink href={trialHref} arrow>Request a free trial</ButtonLink><ButtonLink href={contactHref} variant="secondary">Email sales</ButtonLink></div>
           </div>
         </div>
       </section>

@@ -32,7 +32,7 @@ export function SiteFooter() {
         <div className="shell">
           <div className="footer-grid">
             <div className="footer-contact">
-              <Brand />
+              <Brand masked />
               <p>Datacenter and IPv6 proxies for location-aware work.</p>
               <a href={contactHref} className="footer-email"><Icon name="mail" />{contactEmail}</a>
             </div>

@@ -1,0 +1,216 @@
+/*
+  Public pricing and product pages, restyled to match the refreshed homepage:
+  one green, text tabs, no icon tiles, flat panels and a receipt-style summary.
+  Every rule is scoped to main.catalog-page. The dashboard renders the same
+  components inside div.catalog-page.dash-catalog, so it is never matched.
+*/
+
+/* One brand green on public catalog pages (no violet or other product tones) */
+main.catalog-page,
+main.catalog-page[data-tone],
+main.catalog-page [data-tone] { --accent: var(--green); }
+
+/* Plain section labels and a flat hero */
+main.catalog-page .eyebrow { padding: 0; background: none; }
+main.catalog-page .catalog-price-intro { background: var(--background); }
+main.catalog-page .catalog-title h1 em,
+main.catalog-page .product-detail-copy h1 em {
+  background: none;
+  color: var(--green);
+  -webkit-text-fill-color: currentColor;
+}
+:root[data-theme="light"] main.catalog-page .catalog-title h1 em,
+:root[data-theme="light"] main.catalog-page .product-detail-copy h1 em { color: var(--foreground); }
+
+/* Product tabs: text with an underline, like the homepage */
+main.catalog-page .catalog-tabs {
+  display: flex;
+  gap: 36px;
+  margin-bottom: 26px;
+  padding: 0;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+main.catalog-page .catalog-tabs button {
+  position: relative;
+  flex: none;
+  padding: 0 2px 16px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--muted);
+  transition: color 150ms cubic-bezier(.2, .8, .2, 1);
+}
+main.catalog-page .catalog-tabs button:hover { background: none; color: var(--foreground); }
+main.catalog-page .catalog-tabs .icon-tile { display: none; }
+main.catalog-page .catalog-tabs button > span { display: flex; align-items: baseline; gap: 10px; }
+main.catalog-page .catalog-tabs strong { color: inherit; font-size: 1.08rem; font-weight: 650; }
+main.catalog-page .catalog-tabs small { color: var(--muted); font-size: .9rem; font-variant-numeric: tabular-nums; }
+main.catalog-page .catalog-tabs button[aria-selected="true"] { background: none; color: var(--foreground); }
+main.catalog-page .catalog-tabs button::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: -1px;
+  left: 0;
+  height: 2px;
+  border-radius: 0;
+  background: var(--green);
+  opacity: 0;
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 520ms cubic-bezier(.2, .8, .2, 1), opacity 150ms;
+}
+main.catalog-page .catalog-tabs button[aria-selected="true"]::after { opacity: 1; transform: scaleX(1); }
+
+/* Term switch: neutral segmented control, left-aligned under the tabs */
+main.catalog-page .config-segments {
+  margin: 0 0 22px;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+main.catalog-page .segment-options { gap: 2px; }
+main.catalog-page .segment-options .package-option > span { min-height: 34px; padding: 4px 16px; border-radius: 7px; color: var(--muted); }
+main.catalog-page .segment-options .package-option:hover > span:not(#_) { background: none; color: var(--foreground); }
+main.catalog-page .segment-options .package-option input:checked + span:not(#_) {
+  border-color: var(--border);
+  background: var(--surface-raised);
+  color: var(--foreground);
+  box-shadow: 0 1px 2px #0002;
+}
+
+/* Configurator panel */
+main.catalog-page .catalog-pricing-layout { align-items: start; gap: 24px; }
+main.catalog-page .catalog-pricing-layout .pricing-config { border-radius: 18px; background: var(--surface); box-shadow: none; }
+main.catalog-page .pricing-config-heading { margin-bottom: 26px; }
+main.catalog-page .pricing-config-heading .icon-tile { display: none; }
+main.catalog-page .pricing-config-heading h3 { font-size: 1.35rem; }
+
+main.catalog-page .package-option > span { border-radius: 11px; }
+main.catalog-page .package-option > span strong { font-size: .92rem; }
+main.catalog-page .package-option > span small { font-size: .8rem; }
+main.catalog-page .package-option:hover > span { background: none; border-color: color-mix(in srgb, var(--foreground) 28%, var(--border)); }
+main.catalog-page .package-option input:checked + span {
+  border-color: var(--green);
+  background: color-mix(in srgb, var(--green) 6%, var(--surface));
+  box-shadow: inset 0 0 0 1px var(--green);
+}
+
+/* IP count: plain value instead of a pill */
+main.catalog-page .quantity-heading .price-chip {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--foreground);
+  font-size: .95rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Add-ons: one grouped list instead of separate boxes */
+main.catalog-page .extra-options { gap: 0; overflow: hidden; border: 1px solid var(--border); border-radius: 12px; }
+main.catalog-page .extra-row { padding: 13px 14px; border: 0; border-radius: 0; background: none; transition: background 150ms; }
+main.catalog-page .extra-row + .extra-row { border-top: 1px solid var(--border); }
+main.catalog-page .extra-row:hover { background: color-mix(in srgb, var(--foreground) 3%, transparent); }
+main.catalog-page .extra-price { color: var(--muted); font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* Notes read as plain text */
+main.catalog-page .catalog-pricing-layout .pricing-note {
+  display: block;
+  margin-top: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-size: .88rem;
+}
+main.catalog-page .catalog-pricing-layout .pricing-note svg { display: none; }
+
+/* Summary: neutral card that stays in view while you configure */
+main.catalog-page .catalog-pricing-layout .pricing-summary {
+  position: sticky;
+  top: 96px;
+  border-color: var(--border);
+  border-radius: 18px;
+  background: var(--surface);
+  box-shadow: none;
+}
+main.catalog-page .pricing-summary h3 { margin-top: 2px; }
+main.catalog-page .pricing-summary .price-total {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 18px 0 20px;
+  padding: 16px 0;
+  border: 0;
+  border-block: 1px solid var(--border);
+  border-radius: 0;
+  background: none;
+}
+main.catalog-page .pricing-summary .price-total strong {
+  color: var(--foreground);
+  font-size: 2.2rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+main.catalog-page .pricing-summary .price-total > span { align-self: flex-end; font-variant-numeric: tabular-nums; }
+main.catalog-page .catalog-pricing-layout .pricing-summary h4 { font-size: .92rem; font-weight: 650; }
+main.catalog-page .pricing-summary .check-list {
+  flex: none;
+  gap: 0;
+  margin: 8px 0 22px;
+  font-size: .9rem;
+}
+main.catalog-page .pricing-summary .check-list li { position: relative; display: block; padding: 9px 0 9px 18px; border-bottom: 1px solid var(--border); }
+main.catalog-page .pricing-summary .check-list li:last-child { border-bottom: 0; }
+main.catalog-page .pricing-summary .check-list li::before {
+  content: "";
+  position: absolute;
+  top: calc(9px + .55em);
+  left: 0;
+  width: 7px;
+  height: 7px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--green) 75%, transparent);
+}
+main.catalog-page .pricing-summary .check-list svg { display: none; }
+
+/* IPv6 unlimited plans: speed picker and one card per term */
+main.catalog-page .speed-picker { padding: 0; border: 0; background: none; box-shadow: none; }
+main.catalog-page .duration-option { border-color: var(--border); border-radius: 18px; background: var(--surface); box-shadow: none; }
+main.catalog-page .duration-option:hover { border-color: color-mix(in srgb, var(--green) 40%, var(--border)); }
+main.catalog-page .pricing-summary-top .price-chip {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-size: .8rem;
+  font-weight: 600;
+}
+main.catalog-page .duration-option .price-total { margin: 14px 0 16px; }
+main.catalog-page .duration-option .price-total strong { font-size: 1.9rem; }
+
+/* Comparison table and cards: one colour, no icons */
+main.catalog-page .catalog-comparison-table thead th[data-tone] { color: var(--foreground); }
+main.catalog-page .catalog-comparison-table a,
+main.catalog-page .compare-card a { color: var(--green); }
+main.catalog-page .compare-card h3 { margin-top: 0; }
+
+/* Higher-volume callout without the icon tile */
+main.catalog-page .catalog-callout { border-radius: 16px; background: var(--surface); box-shadow: none; }
+
+@media (max-width: 960px) {
+  main.catalog-page .catalog-pricing-layout .pricing-summary { position: static; }
+}
+@media (max-width: 540px) {
+  main.catalog-page .catalog-tabs { gap: 24px; }
+  main.catalog-page .catalog-tabs button > span { flex-direction: column; gap: 2px; }
+  main.catalog-page .config-segments { width: 100%; }
+  main.catalog-page .catalog-package-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
