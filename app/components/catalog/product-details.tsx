@@ -65,13 +65,11 @@ export function ProductFeatures({ product }: { product: ProductDetails }) {
     <section id="product-features" className="section product-detail-features">
       <div className="shell">
         <SectionHeading label={`${product.label} features`} title={product.featureHeading} />
-        <div className="feature-grid">
+        <dl className="feat-list">
           {product.features.map(({ icon, title, text }) => (
-            <article className="surface feature-card" key={title}>
-              <IconTile icon={icon} /><h3>{title}</h3><p>{text}</p>
-            </article>
+            <div key={title}><dt><Icon name={icon} />{title}</dt><dd>{text}</dd></div>
           ))}
-        </div>
+        </dl>
       </div>
     </section>
   );

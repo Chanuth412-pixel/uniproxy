@@ -13,6 +13,8 @@ main.catalog-page [data-tone] { --accent: var(--green); }
 /* Plain section labels and a flat hero */
 main.catalog-page .eyebrow { padding: 0; background: none; }
 main.catalog-page .catalog-price-intro { background: var(--background); }
+main.catalog-page .product-detail-hero { background: var(--nav-background); }
+main.catalog-page .product-detail-features { background: var(--background); }
 main.catalog-page .catalog-title h1 em,
 main.catalog-page .product-detail-copy h1 em {
   background: none;

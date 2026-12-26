@@ -33,7 +33,7 @@ export const products = {
     description: "Connect through real home IPs for location-aware data collection. Use one backconnect gateway, rotate per request or keep an IP for a series of related requests.",
     menuDescription: "Real home IPs with country, region and city targeting.",
     highlights: ["20M+ residential IPs", "Country, region, city and ISP targeting", "Rotating and sticky sessions", "HTTP and SOCKS5"],
-    stats: [["20M+", "Residential IPs"], ["195", "Countries"], ["99.9%", "Supplier uptime target"], ["~0.6s", "Supplier average response"]],
+    stats: [["20M+", "Residential IPs"], ["195", "Countries"], ["99.9%", "Uptime target"], ["~0.6s", "Average response"]],
     featureHeading: "Built for high-volume residential proxy operations",
     features: [
       { icon: "home", title: "Real residential addresses", text: "Reach the web through addresses assigned to residential devices and refreshed through the backconnect pool." },
@@ -92,7 +92,7 @@ export const products = {
     description: "Choose server-hosted proxies for throughput-sensitive work. Configure the term, shared IP pool size and traffic allowance, with a choice of static or rotating sessions.",
     menuDescription: "Fast, server-hosted IPs for high-volume workflows.",
     highlights: ["Static or rotating IPs", "Metered and unlimited bandwidth options", "HTTP, SOCKS5 and UDP", "Country availability checked at checkout"],
-    stats: [["15,000+", "Datacenter IPs"], ["Live", "Country pools"], ["10 Gbps", "Supplier network speed"], ["HTTP / SOCKS5", "Proxy protocols"]],
+    stats: [["15,000+", "Datacenter IPs"], ["Live", "Country pools"], ["10 Gbps", "Network speed"], ["HTTP / SOCKS5", "Proxy protocols"]],
     featureHeading: "What a datacenter proxy delivers",
     features: [
       { icon: "bolt", title: "Server-hosted infrastructure", text: "Use addresses hosted in datacenters for workloads that prioritize throughput and latency." },
@@ -100,7 +100,7 @@ export const products = {
       { icon: "activity", title: "Unmetered option", text: "An unlimited traffic tier is available for supported IP pool sizes." },
       { icon: "code", title: "Protocol and session options", text: "Use HTTP, SOCKS5 or UDP with static or rotating sessions." },
       { icon: "network", title: "Concurrency add-on", text: "Eligible plans can increase concurrent connections per IP." },
-      { icon: "pin", title: "Country availability", text: "Split the selected IP count across country pools with stock reported by the supplier." },
+      { icon: "pin", title: "Country availability", text: "Split the selected IP count across the country pools that currently have stock." },
     ],
     uses: ["High-volume public web scraping", "Price and market monitoring", "Search rank tracking", "Data ingestion"],
     billing: "IPs, bandwidth and term",
@@ -110,7 +110,7 @@ export const products = {
       ["How is a datacenter plan priced?", "The total depends on the duration, IP count, bandwidth tier and supported add-ons you select."],
       ["When is unlimited bandwidth available?", "The reference offers its unlimited tier from 1,000 IPs. Choose the tier to see eligible pool sizes."],
       ["Can I keep an IP or rotate through the pool?", "The network offers static or rotating usage. Select the session behavior when configuring your connection."],
-      ["Where are the available datacenter pools?", "The checkout preview lists countries and stock from the latest validated supplier availability response. A stock check does not reserve IPs."],
+      ["Where are the available datacenter pools?", "When you review your order you will see each available country and its current stock. Checking stock does not reserve IPs."],
     ],
   },
   mobile: {
@@ -168,7 +168,7 @@ export const products = {
     questions: [
       ["What is a static ISP proxy?", "It is an IP registered to a residential internet provider and hosted on server infrastructure. The address remains fixed during the plan."],
       ["How do Standard and Clean Score differ?", "Standard has broader stock. Clean Score is sold as a checked pool, with a fraud score check before the address is assigned."],
-      ["Can I select a city and carrier?", "Yes. The preview lists a subset of publicly shown locations. Carrier-specific selection is optional and is priced per IP."],
+      ["Can I select a city and carrier?", "Yes. The configurator lists the locations currently on offer. Carrier-specific selection is optional and is priced per IP."],
       ["What do the replacement credits cover?", "Each credit allows a later swap of one IP. Up to five can be added to the plan."],
     ],
   },
@@ -185,9 +185,9 @@ export const products = {
     featureHeading: "IPv6 capacity for compatible targets",
     features: [
       { icon: "network", title: "Large address space", text: "Choose IPv6 when you need address diversity and your target supports native IPv6." },
-      { icon: "activity", title: "Direct routing", text: "IPv6 routes traffic without relying on the same address sharing used by many IPv4 networks." },
+      { icon: "activity", title: "Native IPv6", text: "Requests leave from native IPv6 addresses across 14\u00a0/32 subnets." },
       { icon: "code", title: "HTTP and SOCKS5", text: "Both proxy protocols work with compatible clients and tools." },
-      { icon: "bolt", title: "Catalog-listed options", text: "Only the packages available in the selected catalog appear in the configurator." },
+      { icon: "chart", title: "Unlimited speed plans", text: "A fixed daily, weekly or monthly price at a set speed, with no per-GB billing." },
       { icon: "database", title: "Metered traffic packs", text: "Pay for a fixed amount of traffic if your workload does not call for an unlimited term." },
       { icon: "pin", title: "Country targeting", text: "The network offers IPv6 gateways in the United States, United Kingdom, Germany and Netherlands." },
     ],
@@ -197,7 +197,7 @@ export const products = {
     protocols: "HTTP and SOCKS5",
     questions: [
       ["Does my target need to support IPv6?", "Yes. Confirm the destination has IPv6 connectivity before selecting one of these plans."],
-      ["Which IPv6 billing options are available?", "The configurator shows the packages currently available in the selected catalog. It does not add options that the supplier has not returned."],
+      ["Which IPv6 billing options are available?", "Traffic packages billed per GB, or unlimited plans at a fixed daily, weekly or monthly price and a set speed. The pricing page shows the options currently on offer."],
       ["Do IPv6 plans rotate?", "The reference supports rotating and static sessions. You choose the session behavior when configuring the connection."],
     ],
   },
