@@ -219,11 +219,16 @@ export async function listCustomerSandboxOrderPayments(database: PrismaClient, c
       order: { customerId: customer.id, paymentEnvironment: "SANDBOX" },
     },
     select: {
-      id: true, expectedAmountCents: true, currency: true, status: true, createdAt: true,
+      id: true, expectedAmountCents: true, currency: true, status: true, createdAt: true, deliverySuspendedAt: true,
       order: { select: { reference: true, status: true } },
       attempts: {
         orderBy: { attemptNumber: "desc" }, take: 1,
-        select: { creationStatus: true, providerInvoiceId: true, invoiceUrl: true },
+        select: { creationStatus: true, providerInvoiceId: true, invoiceUrl: true,
+          providerPayments: {
+            where: { events: { some: { source: "RECONCILIATION", payload: { path: ["payment_status"], not: "waiting" } } } },
+            select: { id: true }, take: 1,
+          },
+        },
       },
     },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 50,

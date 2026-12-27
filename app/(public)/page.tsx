@@ -4,7 +4,6 @@ import { NetworkSections, UnlimitedIpv6Section } from "../components/home/networ
 import { PricingPreview } from "../components/home/pricing-preview";
 import { ProxyProducts } from "../components/home/proxy-products";
 import { getStorefrontCatalog } from "../lib/catalog/catalog-source.server";
-import { showCatalogDiagnostics } from "../components/catalog/diagnostics";
 
 async function HomeCatalogSections() {
   const catalog = await getStorefrontCatalog();
@@ -20,9 +19,8 @@ async function HomeCatalogSections() {
       {catalog.source === "catproxies" && catalog.freshness === "stale" && (
         <p className="catalog-pricing-source" role="status">These prices may be out of date. Please check back for current prices before continuing.</p>
       )}
-      {showCatalogDiagnostics && catalog.source !== "catproxies" && <p className="catalog-pricing-source">[dev] Temporary catalog</p>}
       <ProxyProducts products={catalog.homepageProducts} />
-      <PricingPreview products={catalog.homepageProducts} catalogSource={catalog.source} />
+      <PricingPreview products={catalog.homepageProducts} />
     </>
   );
 }

@@ -3,7 +3,6 @@ import localFont from "next/font/local";
 import "./globals.css";
 import "./components/home/home.css";
 import "./components/home/stack-compatibility.css";
-import "./components/support/support-widget.css";
 import "./components/catalog/catalog.css";
 import "./components/catalog/catalog-public.css";
 import "./components/home/light-theme.css";

@@ -76,8 +76,7 @@ export function DatacenterAllocation({ forOrder = false, forSandbox = false, ava
   const contents = (
     <fieldset className="checkout-allocation">
       <legend>Split your IPs by country</legend>
-      <p>Allocate {count.toLocaleString("en-US")} IPs across the listed country pools. {forSandbox ? "This allocation is for the sandbox order."
-        : forOrder ? "This allocation is for the temporary test order." : "This is a preview of the allocation."}</p>
+      <p>Allocate {count.toLocaleString("en-US")} IPs across the available countries.</p>
       <div className="allocation-fields">
         {locations.map(({ id, label, available }) => (
           <label key={id}><span>{label}{available !== undefined && <small> · {available.toLocaleString("en-US")} available</small>}</span><input name={forOrder || forSandbox || availabilityAction ? `allocation.${id}` : undefined}

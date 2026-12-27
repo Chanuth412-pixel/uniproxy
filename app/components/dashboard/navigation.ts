@@ -6,7 +6,7 @@ export const dashboardLinks = {
   proxies: { href: "/dashboard/proxies", label: "My proxies", tab: "Proxies", icon: "server" },
   usage: { href: "/dashboard/usage", label: "Usage", tab: "Usage", icon: "chart" },
   orders: { href: "/dashboard/orders", label: "Orders", tab: "Orders", icon: "receipt" },
-  payments: { href: "/dashboard/payments", label: "Invoices", tab: "Invoices", icon: "card" },
+  payments: { href: "/dashboard/payments", label: "Payments", tab: "Payments", icon: "card" },
   settings: { href: "/dashboard/settings", label: "Account", tab: "Account", icon: "user" },
   support: { href: "/dashboard/support", label: "Support", tab: "Support", icon: "message" },
 } as const satisfies Record<string, { href: string; label: string; tab: string; icon: IconName }>;

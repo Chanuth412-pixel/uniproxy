@@ -58,14 +58,16 @@ function paymentResponse(overrides = {}) {
 
 test("creates a hosted invoice with x-api-key and exact cents serialization", async (context) => {
   configure(context);
-  const fetchMock = context.mock.method(globalThis, "fetch", async () => Response.json(invoiceResponse(), { status: 201 }));
+  const fetchMock = context.mock.method(globalThis, "fetch", async () => Response.json(
+    invoiceResponse({ id: 456, price_amount: 19.99 }), { status: 201 },
+  ));
 
   assert.deepEqual(await createNowPaymentsInvoice({
     priceAmountCents: 1999,
     priceCurrency: "usd",
     orderId: "UP-123",
     successUrl: "https://shop.example/success",
-  }), invoiceResponse());
+  }), invoiceResponse({ id: "456" }));
 
   assert.equal(fetchMock.mock.callCount(), 1);
   const [url, options] = fetchMock.mock.calls[0].arguments;
@@ -103,11 +105,24 @@ test("retrieves a validated payment status without invoice callback configuratio
   const response = paymentResponse({ payment_id: 1234567890123, price_amount: "123.450000001" });
   const fetchMock = context.mock.method(globalThis, "fetch", async () => Response.json(response));
 
-  assert.deepEqual(await getNowPaymentsPaymentStatus(1234567890123, "sandbox"), response);
+  assert.deepEqual(await getNowPaymentsPaymentStatus(1234567890123, "sandbox"), {
+    ...response, pay_amount: "0.00012345", actually_paid: "0",
+  });
   const [url, options] = fetchMock.mock.calls[0].arguments;
   assert.equal(url, "https://api-sandbox.nowpayments.io/v1/payment/1234567890123");
   assert.equal(options.method, "GET");
   assert.equal(new Headers(options.headers).get("x-api-key"), sandboxKey);
+});
+
+test("preserves exact decimals from the provider before rounding, including scientific notation", async (context) => {
+  configure(context);
+  context.mock.method(globalThis, "fetch", async () => new Response(
+    '{"payment_id":123,"payment_status":"finished","price_amount":19.990000000000000001,"pay_amount":1.23e-8,"actually_paid":0.000000012299999999999999999}',
+  ));
+  const payment = await getNowPaymentsPaymentStatus(123, "sandbox");
+  assert.equal(payment.price_amount, "19.990000000000000001");
+  assert.equal(payment.pay_amount, "0.0000000123");
+  assert.equal(payment.actually_paid, "0.000000012299999999999999999");
 });
 
 test("uses an abort timeout for requests", { timeout: 2000 }, async (context) => {

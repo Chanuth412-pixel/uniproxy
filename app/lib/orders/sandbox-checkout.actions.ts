@@ -34,7 +34,7 @@ export async function startSandboxCheckout(
     case "in_progress":
       return { error: "Your sandbox invoice is being prepared. Try again shortly." };
     case "unknown":
-      return { error: "We could not confirm your sandbox invoice. Check your orders before trying again." };
+      return { error: "We could not confirm your sandbox invoice. Check Payment History before starting another checkout." };
     case "rejected":
       return { error: "The sandbox invoice could not be created." };
     case "not_payable":

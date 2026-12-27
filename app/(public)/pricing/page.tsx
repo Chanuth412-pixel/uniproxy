@@ -6,7 +6,6 @@ import { PricingTabs } from "../../components/catalog/pricing-tabs";
 import { contactHref } from "../../components/home/content";
 import { getStartingTotal } from "../../lib/catalog/catalog.server";
 import { getStorefrontCatalog } from "../../lib/catalog/catalog-source.server";
-import { showCatalogDiagnostics } from "../../components/catalog/diagnostics";
 import { formatTotal, minimumSellingCents } from "../../lib/catalog/pricing";
 import { productHref, products, type ProductId } from "../../lib/catalog/products";
 
@@ -50,12 +49,9 @@ async function PricingTabsCatalog() {
 
   return (
     <>
-      <PricingTabs tabs={tabs} catalogSource={catalog.source} />
+      <PricingTabs tabs={tabs} />
       {catalog.source === "catproxies" && catalog.freshness === "stale" && (
         <p className="catalog-pricing-source" role="status">These prices may be out of date. Please check back for current prices before continuing.</p>
-      )}
-      {showCatalogDiagnostics && (
-        <p className="catalog-pricing-source">[dev] {catalog.source === "catproxies" ? "Live supplier catalog" : "Temporary catalog · checkout preview only"}</p>
       )}
     </>
   );

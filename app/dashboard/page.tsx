@@ -77,7 +77,7 @@ async function Overview({ user }: { user: DashboardUser }) {
           <dd>{summary.awaitingPayment}</dd>
           <dd className="dash-stat-note">
             {summary.awaitingPayment ? (
-              <Link href={dashboardLinks.payments.href}>Open invoices</Link>
+              <Link href={dashboardLinks.payments.href}>View payments</Link>
             ) : "Nothing due"}
           </dd>
         </div>
@@ -107,7 +107,6 @@ async function Overview({ user }: { user: DashboardUser }) {
           <p className="dash-note">
             Find available sandbox credentials under{" "}
             <Link href={dashboardLinks.proxies.href}>My proxies</Link>.
-            Live proxy provisioning is not enabled.
           </p>
         </section>
 

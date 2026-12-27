@@ -15,13 +15,14 @@ export function readCatalogSource(): CatalogSource {
 }
 
 export async function getStorefrontCatalog() {
+  // Catalog selection belongs to the running server, including builds staged in temporary mode.
+  await connection();
   const source = readCatalogSource();
   if (source === "temporary") {
     const products = getPricingProducts();
     return { source, products, homepageProducts: getHomepageProducts(products), freshness: "fresh" as const };
   }
 
-  await connection();
   const result = await getSupplierCatalogForBrowsing();
   return {
     source,
@@ -31,10 +32,10 @@ export async function getStorefrontCatalog() {
 }
 
 export async function getCheckoutCatalog() {
+  await connection();
   const source = readCatalogSource();
   if (source === "temporary") return { source, freshness: "fresh" as const, catalog: pricingCatalog };
 
-  await connection();
   return { source, ...await getSupplierCatalogForCheckout() };
 }
 

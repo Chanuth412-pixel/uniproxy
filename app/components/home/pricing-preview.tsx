@@ -5,8 +5,6 @@ import { ButtonLink, PageLink, SectionHeading } from "../ui";
 import type { HomepageProduct } from "../../lib/catalog/catalog.server";
 import { checkoutHref } from "../../lib/catalog/checkout-link";
 import { formatRate, formatTotal } from "../../lib/catalog/pricing";
-import type { CatalogSource } from "../../lib/catalog/types";
-import { showCatalogDiagnostics } from "../catalog/diagnostics";
 
 function subscribeToHash(callback: () => void) {
   window.addEventListener("hashchange", callback);
@@ -22,7 +20,7 @@ function selectProduct(id: string) {
   window.dispatchEvent(new HashChangeEvent("hashchange"));
 }
 
-function PricingPanel({ product, catalogSource }: { product: HomepageProduct; catalogSource: CatalogSource }) {
+function PricingPanel({ product }: { product: HomepageProduct }) {
   const [option, setOption] = useState(product.defaultPackage);
   const selected = product.packages[option];
   if (!selected) return <p className="hp-unavailable" role="status">No packages are available for this network right now.</p>;
@@ -61,7 +59,6 @@ function PricingPanel({ product, catalogSource }: { product: HomepageProduct; ca
         </fieldset>
         <p className="hp-note">
           Prices in USD. The total is confirmed when you review the order. <PageLink href="/pricing">More options on the pricing page</PageLink>.
-          {showCatalogDiagnostics && ` [dev: ${catalogSource === "catproxies" ? "live supplier catalog" : "temporary catalog"}]`}
         </p>
       </div>
       <aside className="hp-summary" aria-label="Order summary">
@@ -85,9 +82,8 @@ function PricingPanel({ product, catalogSource }: { product: HomepageProduct; ca
   );
 }
 
-export function PricingPreview({ products, catalogSource = "temporary" }: {
+export function PricingPreview({ products }: {
   products: readonly HomepageProduct[];
-  catalogSource?: CatalogSource;
 }) {
   const hash = useSyncExternalStore(subscribeToHash, readHash, () => "");
   const activeProduct = products.find((product) => hash === `#pricing-${product.id}`) ?? products[0];
@@ -133,7 +129,7 @@ export function PricingPreview({ products, catalogSource = "temporary" }: {
             </button>
           ))}
         </div>
-        <PricingPanel key={activeProduct.id} product={activeProduct} catalogSource={catalogSource} />
+        <PricingPanel key={activeProduct.id} product={activeProduct} />
       </div>
     </section>
   );

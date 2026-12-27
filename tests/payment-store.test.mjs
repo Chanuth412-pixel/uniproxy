@@ -69,7 +69,12 @@ test("sandbox history selects owned order payments and their latest invoice only
   assert.deepEqual(query.select.order, { select: { reference: true, status: true } });
   assert.deepEqual(query.select.attempts, {
     orderBy: { attemptNumber: "desc" }, take: 1,
-    select: { creationStatus: true, providerInvoiceId: true, invoiceUrl: true },
+    select: { creationStatus: true, providerInvoiceId: true, invoiceUrl: true,
+      providerPayments: {
+        where: { events: { some: { source: "RECONCILIATION", payload: { path: ["payment_status"], not: "waiting" } } } },
+        select: { id: true }, take: 1,
+      },
+    },
   });
 });
 
@@ -92,6 +97,7 @@ test("sandbox history renders persisted fields and only links to eligible invoic
 
   const attempt = {
     creationStatus: "CREATED", providerInvoiceId: "invoice-id", invoiceUrl: "https://nowpayments.io/payment/?iid=invoice-id",
+    providerPayments: [],
   };
   const payment = {
     id: randomUUID(), order: { reference: "UP-EXAMPLE", status: "AWAITING_PAYMENT" }, status: "PENDING",
@@ -99,7 +105,8 @@ test("sandbox history renders persisted fields and only links to eligible invoic
   };
   const render = (overrides = {}) => renderToStaticMarkup(createElement(PaymentTable, { payments: [{ ...payment, ...overrides }] }));
   const active = render();
-  assert.match(active, /Sandbox payment history/);
+  assert.match(active, /aria-label="Payment history"/);
+  assert.match(active, /<small>Sandbox<\/small>/);
   assert.match(active, /UP-EXAMPLE/);
   assert.match(active, /\$22\.40 USD/);
   assert.match(active, />Pending</);
@@ -111,11 +118,13 @@ test("sandbox history renders persisted fields and only links to eligible invoic
     { status: "SUCCEEDED" }, { status: "REVIEW_REQUIRED" }, { order: { ...payment.order, status: "PAID" } },
     { attempts: [] }, { attempts: [{ ...attempt, creationStatus: "UNKNOWN" }] },
     { attempts: [{ ...attempt, providerInvoiceId: null }] },
+    { attempts: [{ ...attempt, providerPayments: [{ id: "observed-payment" }] }] },
     { attempts: [{ ...attempt, invoiceUrl: "https://nowpayments.io.example.test/invoice" }] },
   ]) {
-    assert.doesNotMatch(render(overrides), /Resume payment|https:\/\//);
+    assert.doesNotMatch(render(overrides), /Resume sandbox payment|https:\/\//);
   }
   assert.match(render({ attempts: [] }), /No invoice/);
+  assert.match(render({ status: "SUCCEEDED", deliverySuspendedAt: new Date() }), /Refund reported/);
 
   for (const [key, value] of Object.entries({
     UNIPROXY_SANDBOX_CHECKOUT_ENABLED: "false", NOWPAYMENTS_ENABLED: "false", NOWPAYMENTS_ENVIRONMENT: "production",
@@ -123,7 +132,7 @@ test("sandbox history renders persisted fields and only links to eligible invoic
     process.env[key] = value;
     const disabled = render();
     assert.match(disabled, /UP-EXAMPLE/);
-    assert.doesNotMatch(disabled, /Resume payment|https:\/\//);
+    assert.doesNotMatch(disabled, /Resume sandbox payment|https:\/\//);
     process.env[key] = settings[key];
   }
 });

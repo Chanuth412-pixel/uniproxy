@@ -1,5 +1,23 @@
 # UniProxy progress
 
+## Client acceptance preparation
+
+- The storefront and checkout now read the catalog mode from the running server. The Windows preview initializer includes the required provisional price policy. A build staged in temporary mode rendered the live IPv6 quote and Datacenter country stock when started in CatProxies mode.
+- The read-only live supplier check authenticated, mapped 87 Datacenter and seven IPv6 packages, and found six countries with stock. Seventy-eight packages passed the existing minimum-price check and 16 fell below it. Supplier verification prints aggregate results by default.
+- NOWPayments invoice and status responses preserve exact decimal amounts from the provider. Numeric invoice IDs are accepted after validation. Payment history identifies sandbox records, removes the resume link after reconciliation observes payment progress, and shows a reported refund when delivery is suspended.
+- The local browser rehearsal uses provider fixtures and an isolated PostgreSQL database. It covers Datacenter allocation, IPv6 checkout, signed callback replay, reconciliation, settlement, simulated fulfillment, private credential download, refund suspension and customer/admin isolation.
+- Passed 244 unit and database tests, the built HTTP smoke test, the Edge browser journey, full ESLint, TypeScript and the optimized Next.js build. All 12 migrations applied to both isolated databases. The browser verified pricing, checkout and payment history at 1440 and 390 pixels in light and dark themes, and verified that the admin tables stay within the mobile viewport.
+- A separate loopback Caddy instance challenged requests for the preview and passed the exact sandbox IPN POST to UniProxy for signature validation. The RDP and its existing Caddy configuration were left untouched.
+
+### Acceptance and production blockers
+
+- Hosted NOWPayments acceptance still requires sandbox API and IPN credentials, the public HTTPS preview hostname, and a signed provider callback through the deployed preview authentication. Follow [the sandbox runbook](docs/PAYMENT_INTEGRATION.md#manual-sandbox-checkout-and-ipn-verification) on the isolated acceptance instance. The browser rehearsal used fixtures.
+- Apply the release to the RDP with its current service and restricted environment. Verify the read-only catalog on the host, run the loopback readiness probe, and check the public callback from outside the preview network. Preview authentication must allow the exact IPN POST while UniProxy continues to require a valid signature. [Windows deployment runbook](docs/RDP_DEPLOYMENT.md#sandbox-callback-through-preview-authentication)
+- Production invoice creation remains locked. Confirm supplier acquisition cost, VAT, fees and any add-on charges. Confirm a supplier-enforced spend ceiling, reliable purchase lookup after interruption, and fulfillment and renewal guarantees. Approve the production callback, settlement, refunds, and reconciliation operating procedures before activation.
+- Live proxy usage requires a telemetry source. Sandbox usage displays the recorded traffic allowance.
+
+## Previous milestones
+
 Branch `feat/order-fulfillment`. Starting commit `83797d2`. Existing uncommitted work includes the simulated supplier, snapshot policy, worker, two result migrations and payable-order tests.
 
 ## Database baseline
@@ -68,7 +86,7 @@ Branch `feat/order-fulfillment`. Starting commit `83797d2`. Existing uncommitted
 
 ## Resume
 
-Set `ORDER_TEST_DATABASE_URL` and `PAYMENT_TEST_DATABASE_URL` to `uniproxy_order_test` on `127.0.0.1:5433`. Set `SETTLEMENT_TEST_DATABASE_URL` to `uniproxy_settlement_test` on the same local server. Use the disposable database role. Both databases were verified up to date with 11 migrations.
+Set `ORDER_TEST_DATABASE_URL` and `PAYMENT_TEST_DATABASE_URL` to `uniproxy_order_test` on `127.0.0.1:5433`. Set `SETTLEMENT_TEST_DATABASE_URL` to `uniproxy_settlement_test` on the same local server. Use a disposable database role. All 12 migrations applied cleanly to both isolated databases during acceptance preparation.
 
 ```powershell
 $env:DATABASE_URL = $env:SETTLEMENT_TEST_DATABASE_URL

@@ -178,7 +178,7 @@ function inspectDatacenterUnlimited(packages: readonly CatProxiesPackage[] | nul
   return { candidates, confirmed, conflicts: candidates - confirmed };
 }
 
-export async function verifySupplierIntegration() {
+export async function verifySupplierIntegration({ includePackageMetadata = false } = {}) {
   const [account, datacenter, ipv6, countries] = await Promise.all([
     checkEndpoint(getCatProxiesAccount),
     checkEndpoint(() => getAllCatProxiesPackages({ proxyType: "DatacenterP" })),
@@ -242,10 +242,12 @@ export async function verifySupplierIntegration() {
       ? `PASS (${unlimitedAudit.confirmed} packages use title Unlimited with numeric zero bandwidth)`
       : datacenter.ok ? "no candidates observed | confirmed representation: title Unlimited with numeric zero bandwidth"
         : "package validation failed | expected title Unlimited with numeric zero bandwidth"}`);
-  lines.push(
-    ...packageMetadataLines("DatacenterP", datacenter.ok ? datacenter.value : null),
-    ...packageMetadataLines("Ipv6p", ipv6.ok ? ipv6.value : null),
-  );
+  if (includePackageMetadata) {
+    lines.push(
+      ...packageMetadataLines("DatacenterP", datacenter.ok ? datacenter.value : null),
+      ...packageMetadataLines("Ipv6p", ipv6.ok ? ipv6.value : null),
+    );
+  }
 
   const ok = sellingPricePolicy !== null && markupPercent === 12 && account.ok && datacenter.ok && ipv6.ok && countries.ok
     && datacenterAudit !== null && ipv6Audit !== null

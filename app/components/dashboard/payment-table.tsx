@@ -18,7 +18,7 @@ export function PaymentTable({ payments }: { payments: Payment[] }) {
   const canResume = isSandboxCheckoutEnabled() && isNowPaymentsSandboxConfigured();
 
   return (
-    <div className="dash-order-table-wrap" role="region" aria-label="Sandbox payment history" tabIndex={0}>
+    <div className="dash-order-table-wrap" role="region" aria-label="Payment history" tabIndex={0}>
       <table className="dash-order-table">
         <thead>
           <tr><th scope="col">Order reference</th><th scope="col">Amount</th><th scope="col">Payment status</th>
@@ -31,18 +31,22 @@ export function PaymentTable({ payments }: { payments: Payment[] }) {
             if (!order) return null;
 
             const attempt = payment.attempts[0];
+            const displayStatus = payment.deliverySuspendedAt ? "REFUNDED" : payment.status;
             const resumeUrl = canResume && payment.status === "PENDING" && order.status === "AWAITING_PAYMENT"
               && attempt?.creationStatus === "CREATED" && attempt.providerInvoiceId && attempt.invoiceUrl
+              && attempt.providerPayments.length === 0
               ? getTrustedInvoiceUrl(attempt.invoiceUrl) : null;
             return (
               <tr key={payment.id}>
-                <th scope="row">{order.reference}</th>
+                <th scope="row">{order.reference}<br /><small>Sandbox</small></th>
                 <td className="dash-order-price">{`${formatTotal(payment.expectedAmountCents)} ${payment.currency}`}</td>
-                <td><span className="dash-order-status" data-status={payment.status}>{paymentStatuses[payment.status]}</span></td>
+                <td><span className="dash-order-status" data-status={displayStatus}>
+                  {payment.deliverySuspendedAt && payment.status !== "REFUNDED" ? "Refund reported" : paymentStatuses[displayStatus]}
+                </span></td>
                 <td>{attempt ? invoiceStatuses[attempt.creationStatus] : "No invoice"}</td>
                 <td><time dateTime={payment.createdAt.toISOString()}>{`${paymentDate.format(payment.createdAt)} UTC`}</time></td>
                 <td>{resumeUrl && <a className="dash-order-link" href={resumeUrl} referrerPolicy="no-referrer"
-                  aria-label={`Resume sandbox payment for ${order.reference}`}>Resume payment</a>}</td>
+                  aria-label={`Resume sandbox payment for ${order.reference}`}>Resume sandbox payment</a>}</td>
               </tr>
             );
           })}

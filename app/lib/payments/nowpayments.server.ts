@@ -13,6 +13,7 @@ const productionIpnPath = "/api/payments/nowpayments/production/ipn";
 const paymentStatuses = [
   "waiting", "confirming", "confirmed", "sending", "partially_paid", "finished", "failed", "refunded", "expired",
 ] as const;
+const exactAmountFields = new Set(["price_amount", "pay_amount", "actually_paid", "outcome_amount"]);
 
 const errorMessages = {
   disabled: "NOWPayments operations are disabled.",
@@ -173,6 +174,25 @@ function httpError(status: number): NowPaymentsError {
   return new NowPaymentsError("request_failed", status);
 }
 
+function exactDecimalFromJson(key: string, value: unknown, context?: { source?: string }): unknown {
+  if (typeof value !== "number" || !exactAmountFields.has(key)) return value;
+  const source = context?.source;
+  const match = source && /^(0|[1-9]\d*)(?:\.(\d+))?(?:e([+-]?\d+))?$/i.exec(source);
+  if (!match) throw new NowPaymentsError("invalid_response");
+
+  // Use the wire value before IEEE-754 rounding. Bound exponent expansion.
+  const [, whole, fraction = "", exponent = "0"] = match;
+  const shift = Number(exponent);
+  const digits = whole + fraction;
+  if (digits.length > 100 || !Number.isInteger(shift) || Math.abs(shift) > 100) {
+    throw new NowPaymentsError("invalid_response");
+  }
+  const point = whole.length + shift;
+  const integer = (point > 0 ? digits.slice(0, point).padEnd(point, "0") : "0").replace(/^0+(?=\d)/, "");
+  const decimal = point < 0 ? "0".repeat(-point) + digits : digits.slice(point);
+  return decimal ? `${integer}.${decimal}` : integer;
+}
+
 async function requestJson(path: `/${string}`,
   method: "GET" | "POST",
   body?: string,
@@ -213,7 +233,7 @@ async function requestJson(path: `/${string}`,
       throw httpError(response.status);
     }
 
-    return JSON.parse(await readBoundedUtf8(response, 256 * 1024, controller.signal));
+    return JSON.parse(await readBoundedUtf8(response, 256 * 1024, controller.signal), exactDecimalFromJson);
   } catch (error) {
     if (error instanceof NowPaymentsError) throw error;
     if (controller.signal.aborted) throw new NowPaymentsError("timeout");
@@ -295,7 +315,7 @@ function invoiceRequestBody(input: CreateNowPaymentsInvoiceInput): string {
 }
 
 function readInvoice(value: unknown): NowPaymentsInvoice {
-  if (!isRecord(value) || !isNonemptyString(value.id) || !validateUrl(value.invoice_url, ["https:"])
+  if (!isRecord(value) || !isPaymentIdentifier(value.id) || !validateUrl(value.invoice_url, ["https:"])
     || typeof value.price_amount !== "string" || !isDecimalAmount(value.price_amount)
     || !isCurrency(value.price_currency)
     || (value.pay_currency !== null && !isCurrency(value.pay_currency))) {
@@ -303,7 +323,7 @@ function readInvoice(value: unknown): NowPaymentsInvoice {
   }
 
   return {
-    id: value.id,
+    id: String(value.id),
     invoice_url: value.invoice_url,
     price_amount: value.price_amount,
     price_currency: value.price_currency,

@@ -11,7 +11,7 @@ async function PricingOptions() {
   const catalog = await getStorefrontCatalog();
   if (!catalog.products) {
     return <p className="surface config-unavailable" role="status">
-      The live catalog is temporarily unavailable. Temporary packages are not being substituted.
+      Pricing is temporarily unavailable. Please check back shortly.
     </p>;
   }
   const tabs = catalog.products.map((product) => ({ product }));
@@ -20,12 +20,12 @@ async function PricingOptions() {
     <div className="catalog-page dash-catalog">
       {tabs.length
         ? <>
-          <PricingTabs tabs={tabs} checkoutPath="/dashboard/buy/checkout" dashboard catalogSource={catalog.source} />
-          <p className="catalog-pricing-source">{catalog.source === "catproxies"
-            ? `Live supplier catalog · provisional price preview${catalog.freshness === "stale" ? " · checkout requires fresh data" : ""}`
-            : "Temporary catalog · test orders only"}</p>
+          <PricingTabs tabs={tabs} checkoutPath="/dashboard/buy/checkout" dashboard />
+          {catalog.freshness === "stale" && <p className="catalog-pricing-source" role="status">
+            These prices may be out of date. Please check back for current prices before continuing.
+          </p>}
         </>
-        : <p className="surface config-unavailable" role="status">There are no packages available in the selected catalog.</p>}
+        : <p className="surface config-unavailable" role="status">No packages are available right now.</p>}
     </div>
   );
 }

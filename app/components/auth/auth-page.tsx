@@ -6,6 +6,7 @@ import { readCheckoutSelection, toCheckoutQuery, type CheckoutParameters } from 
 import { getCheckoutContext } from "../../lib/catalog/checkout-context.server";
 import { getCheckoutCatalog } from "../../lib/catalog/catalog-source.server";
 import { formatTotal, getOfferTitle } from "../../lib/catalog/pricing";
+import { contactHref } from "../home/content";
 import { Brand, Icon, PageLink } from "../ui";
 import { AuthForm, type AuthMode } from "./auth-form";
 
@@ -103,6 +104,7 @@ export function AuthPage({ mode, searchParams }: AuthPageProps) {
           <AccountCheckoutSummary searchParams={searchParams} />
         </Suspense>
         {mode !== "recovery" && <AuthForm mode={mode} recoveryLink={recoveryLink} />}
+        {mode === "recovery" && <p><PageLink href={contactHref}>Email support for help accessing your account</PageLink></p>}
         <AccountSwitch mode={mode} searchParams={searchParams} />
       </section>
     </div>

@@ -28,7 +28,7 @@ async function DashboardCheckoutSelection({ searchParams, customerId }: Checkout
     return (
       <section className="surface">
         <DashboardEmptyState title="Live catalog unavailable" action={{ href: buy, label: "Back to plans" }}>
-          The live supplier catalog is unavailable or stale. Temporary packages are not substituted.
+          Current prices are unavailable. Please check back shortly.
         </DashboardEmptyState>
       </section>
     );
@@ -60,10 +60,10 @@ async function DashboardCheckoutSelection({ searchParams, customerId }: Checkout
     && isSandboxCheckoutEnabled() && isNowPaymentsSandboxConfigured() ? customerId : null;
   const canPayInSandbox = sandboxCustomerId !== null && hasDatacenterStock && !context.quoteNeedsConfirmation;
   const description = sandboxCustomerId
-    ? "Pay with a test invoice. A verified sandbox payment queues simulated fulfillment."
+    ? "Sandbox checkout. Use test funds only. Fulfillment is simulated."
     : catalog.source === "catproxies"
-      ? "Live supplier catalog preview using provisional listed-price pricing. This is not a test order and cannot be purchased or fulfilled."
-      : "Temporary catalog estimate. Test orders are for verification only and will never be charged or fulfilled.";
+      ? "Review your selected plan and estimated total."
+      : "Test orders save your selection without payment or delivery.";
   const quote = (
     <CheckoutQuote context={context} forOrder={canCreate} forSandbox={canPayInSandbox}
       allocationLocations={stock?.locations}
@@ -76,11 +76,11 @@ async function DashboardCheckoutSelection({ searchParams, customerId }: Checkout
         : canCreate
           ? <TestOrderSubmit />
           : cannotCreateForStock
-            ? <p className="checkout-account-link" role="status">Current Datacenter country stock is unavailable or insufficient. A test order cannot be created until stock can be validated.</p>
+            ? <p className="checkout-account-link" role="status">Country availability could not be confirmed for this package. Try a smaller package or check back shortly.</p>
             : sandboxCustomerId && !hasDatacenterStock
-              ? <p className="checkout-account-link" role="status">Current Datacenter country stock is unavailable or insufficient for sandbox payment.</p>
+              ? <p className="checkout-account-link" role="status">Country availability could not be confirmed for this package. Try a smaller package or check back shortly.</p>
               : catalog.source === "catproxies"
-                ? <p className="checkout-account-link" role="status">Live catalog previews cannot create test orders. Existing test orders remain separate and temporary-catalog only.</p>
+                ? <p className="checkout-account-link" role="status">Payments are currently unavailable.</p>
                 : null}
       <ButtonLink href={`${buy}?${selection}#${context.id}`} variant="secondary">Change selection</ButtonLink>
     </CheckoutQuote>

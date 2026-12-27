@@ -3,7 +3,6 @@ import { Suspense, type ReactNode } from "react";
 import { AccountLinks } from "../components/auth/account-links";
 import { SiteFooter } from "../components/home/site-footer";
 import { SiteHeader } from "../components/home/site-header";
-import { SupportWidget } from "../components/support/support-widget";
 import { readRequestUser } from "../lib/auth/authorization.server";
 
 async function HeaderAccountLinks({ mobile }: { mobile?: boolean }) {
@@ -23,7 +22,6 @@ export default function PublicLayout({ children }: { children: ReactNode }) {
       />
       {children}
       <SiteFooter />
-      <SupportWidget />
     </>
   );
 }

@@ -85,8 +85,8 @@ export function ProductLocations({ id, locations, availabilityAvailable = true }
   return (
     <section className="section section--compact catalog-locations">
       <div className="shell">
-        <SectionHeading label="Locations" title={isp ? "A preview of ISP locations" : "Datacenter country pools"}>
-          {isp ? "Browse the locations shown in the public catalog. Choose a preference in the plan configurator." : "Choose how to split the IP count across these countries in the checkout preview."}
+        <SectionHeading label="Locations" title={isp ? "ISP locations" : "Datacenter country pools"}>
+          {isp ? "Browse locations and choose a preference when configuring your plan." : "Split your IPs across available countries at checkout."}
         </SectionHeading>
         <ul className="catalog-location-grid">
           {displayedLocations.length

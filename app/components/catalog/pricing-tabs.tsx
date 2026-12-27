@@ -3,7 +3,7 @@
 import { useSyncExternalStore, type KeyboardEvent } from "react";
 import type { CheckoutPreviewPath } from "../../lib/catalog/checkout-link";
 import { products } from "../../lib/catalog/products";
-import type { CatalogSource, PublicProduct } from "../../lib/catalog/types";
+import type { PublicProduct } from "../../lib/catalog/types";
 import { IconTile } from "../ui";
 import { Configurator } from "./configurator";
 
@@ -23,11 +23,10 @@ function selectTab(id: string) {
   window.dispatchEvent(new HashChangeEvent("hashchange"));
 }
 
-export function PricingTabs({ tabs, checkoutPath, dashboard = false, catalogSource = "temporary" }: {
+export function PricingTabs({ tabs, checkoutPath, dashboard = false }: {
   tabs: readonly Tab[];
   checkoutPath?: CheckoutPreviewPath;
   dashboard?: boolean;
-  catalogSource?: CatalogSource;
 }) {
   const hash = useSyncExternalStore(subscribe, readHash, () => "");
   const current = tabs.find(({ product }) => product.id === hash) ?? tabs[0];
@@ -63,8 +62,7 @@ export function PricingTabs({ tabs, checkoutPath, dashboard = false, catalogSour
         })}
       </div>
       <div id="catalog-options" role="tabpanel" aria-labelledby={`catalog-tab-${current.product.id}`}>
-        <Configurator key={current.product.id} product={current.product} checkoutPath={checkoutPath} dashboard={dashboard}
-          catalogSource={catalogSource} />
+        <Configurator key={current.product.id} product={current.product} checkoutPath={checkoutPath} dashboard={dashboard} />
       </div>
     </div>
   );

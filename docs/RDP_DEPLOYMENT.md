@@ -70,7 +70,9 @@ Run the initializer and enter the existing database password at its hidden promp
 
 The initializer produces `app\.env`, `services\UniProxyApp.xml` and `caddy\UniProxy.caddyfile` under the restricted root. Keep a single root `.env` and keep its settings out of machine and user environment overrides. Inherited process variables take precedence over `.env`. Preserve the file ACLs and keep the values out of shell arguments, transcripts, browser-prefixed variables and source control.
 
-The temporary catalog is active. Both payment flags are false and all NOWPayments and CatProxies credentials are empty. Keep this configuration and leave payment workers, supplier purchasing, renewals and fulfillment disabled. IPv6 test orders create local records. Datacenter test orders require live stock.
+The initializer selects the temporary catalog and disables both payment flags. For client acceptance with the live catalog, set `UNIPROXY_CATALOG_SOURCE=catproxies`, `CATPROXIES_SELLING_PRICE_POLICY=listed-price-provisional`, and a read-only `CATPROXIES_API_KEY` in the restricted app `.env`. Run `npm.cmd run supplier:verify` from the app directory and restart UniProxyApp so it reads the same configuration. Keep `PROXY_MARKUP_PERCENT=12`. The temporary catalog still supports IPv6 test orders. Datacenter allocations in both modes depend on current supplier stock.
+
+Enable only sandbox checkout for an isolated acceptance instance. Use the sandbox credentials and HTTPS callback from [the sandbox runbook](PAYMENT_INTEGRATION.md#manual-sandbox-checkout-and-ipn-verification). Leave production credentials and production payment activation out of the acceptance environment.
 
 ## 3. Back up the database, migrate and build
 
@@ -190,6 +192,29 @@ For `502` or startup failures, check the loopback response, the UniProxyApp logs
 To withdraw the preview, remove the single `import C:/UniProxy/caddy/UniProxy.caddyfile` line, validate and reload Caddy using the previous commands, then stop UniProxyApp and set its startup type to Manual. If the Caddyfile has had no other changes since the deployment, restoring `$caddyBackup` is an alternative to removing the import. Verify `https://paste.ad/` after restoring the configuration.
 
 The readiness script checks the storefront and the credential migration over loopback. A `503` means the app could not query the expected schema. The Caddy site fragment blocks public access to the readiness endpoint.
+
+### Sandbox callback through preview authentication
+
+If the preview uses Basic Auth or an identity proxy, its owner must route the exact sandbox IPN POST directly to UniProxy. Apply the exception at every authentication layer on that hostname. Keep the preview pages protected and keep signature verification enabled in UniProxy. The repository Caddy fragment has no Basic Auth directive. For Caddy sites that use Basic Auth, the matcher below can scope the existing auth directive. [Caddy request matchers](https://caddyserver.com/docs/caddyfile/matchers#not)
+
+```caddyfile
+@previewProtected {
+    not {
+        method POST
+        path /api/payments/nowpayments/sandbox/ipn
+    }
+}
+# Use @previewProtected on the site's existing basic_auth directive.
+```
+
+From outside the preview network, send an unsigned POST over HTTPS without cookies or preview credentials.
+
+```powershell
+curl.exe -sS -D - -o NUL --max-time 15 https://$domain/
+curl.exe -sS -i --max-time 15 -H 'Content-Type: application/json' --data-binary '{}' "https://$domain/api/payments/nowpayments/sandbox/ipn"
+```
+
+On a Basic Auth preview, expect the page to challenge for credentials. With sandbox IPNs enabled, the callback response must be UniProxy's `401` JSON body `{"error":"Invalid signature"}` with no `WWW-Authenticate` header. A challenge or redirect indicates that the provider cannot reach the callback. When IPNs are intentionally disabled, expect UniProxy's `503` response. Verify a signed delivery using the provider sandbox before acceptance.
 
 ## 7. Stage the optional simulation service
 

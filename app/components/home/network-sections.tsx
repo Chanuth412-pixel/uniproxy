@@ -128,7 +128,7 @@ export function NetworkSections({ unlimitedSection }: { unlimitedSection?: React
           <div className="contact-inner">
             <h2>Want to test before you buy?</h2>
             <p>Tell us which sites and countries you need, and we’ll reply about trial availability.</p>
-            <div className="flex flex-wrap justify-center gap-3"><ButtonLink href={trialHref} arrow>Request a free trial</ButtonLink><ButtonLink href={contactHref} variant="secondary">Email sales</ButtonLink></div>
+            <div className="flex flex-wrap justify-center gap-3"><ButtonLink href={trialHref} arrow>Ask about a trial</ButtonLink><ButtonLink href={contactHref} variant="secondary">Email sales</ButtonLink></div>
           </div>
         </div>
       </section>

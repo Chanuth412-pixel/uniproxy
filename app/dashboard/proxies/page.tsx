@@ -11,11 +11,11 @@ async function CustomerPlans({ user }: { user: DashboardUser }) {
   const plans = await listCustomerProxyPlans(getDatabase(), user);
   return (
     <section className="surface" aria-labelledby="proxy-plans">
-      <h2 className="dash-record-heading" id="proxy-plans">Recent sandbox plans</h2>
+      <h2 className="dash-record-heading" id="proxy-plans">Proxy plans</h2>
       {plans.length ? <ProxyPlanTable plans={plans} /> : (
         <DashboardEmptyState title="No proxy plans yet" heading="h3"
           action={{ href: dashboardLinks.buy.href, label: "Browse plans" }}>
-          Paid sandbox orders appear here when queued for simulation.
+          Your proxy plans will appear here after payment.
         </DashboardEmptyState>
       )}
     </section>
@@ -25,7 +25,7 @@ async function CustomerPlans({ user }: { user: DashboardUser }) {
 export default function MyProxiesPage() {
   return (
     <>
-      <DashboardHeading title={dashboardLinks.proxies.label} description="Track fulfillment and download your sandbox credentials." />
+      <DashboardHeading title={dashboardLinks.proxies.label} description="Check delivery status and download available credentials." />
       <DashboardContent render={(user) => <CustomerPlans user={user} />} />
     </>
   );

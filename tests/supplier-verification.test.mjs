@@ -112,9 +112,7 @@ test("the verifier reads every page and reports aggregate counts and pricing res
   assert.match(summary, /Selling price policy: listed-price-provisional .* then 12% markup/);
   assert.match(summary, /Actual supplier acquisition cost: UNCONFIRMED \| VAT: configured but not used in provisional selling prices \| additional supplier charges: UNCONFIRMED/);
   assert.match(summary, /no candidates observed \| confirmed representation: title Unlimited with numeric zero bandwidth/);
-  assert.match(summary, /DatacenterP package metadata \(101 packages\)\n  positive number \(101\)/);
-  assert.match(summary, /bandwidth=1100 \| IP quantity=1000 \| speed limit=null \| duration=30 days \| listed price=USD 37/);
-  assert.match(summary, /Ipv6p package metadata \(1 packages\)\n  null \(1\)/);
+  assert.doesNotMatch(summary, /package metadata|listed price=USD/);
   assert.ok(requests.includes("/api/v1/user/packages?page=3&pageSize=50&proxyType=DatacenterP"));
   assert.equal(requests.length, 6);
 });
@@ -177,7 +175,6 @@ test("the verifier recognizes the confirmed Datacenter Unlimited and zero-speed 
   assert.match(summary, /DatacenterP \/packages: PASS \(87 packages, 0 hidden, 87 mapped, 0 mapping failures/);
   assert.match(summary, /Ipv6p \/packages: PASS \(7 packages, 0 hidden, 7 mapped, 0 mapping failures/);
   assert.match(summary, /Datacenter Unlimited: PASS \(18 packages use title Unlimited with numeric zero bandwidth\)/);
-  assert.match(summary, /speed limit=0 \(no cap\)/);
 });
 
 test("the verifier sanitizes endpoint failures while identifying an unsupported bandwidth field", async (context) => {
@@ -195,7 +192,7 @@ test("the verifier sanitizes endpoint failures while identifying an unsupported 
   assert.match(summary, /Ipv6p \/packages: PASS/);
   assert.match(summary, /Datacenter countries \/packages\/datacenterp-countries: FAIL \(supplier_error, HTTP 502\)/);
   assert.match(summary, /Datacenter Unlimited: FAIL \(1 contradictory candidates\) \| expected title Unlimited with numeric zero bandwidth/);
-  assert.match(summary, /DatacenterP package metadata unavailable/);
+  assert.doesNotMatch(summary, /package metadata/);
 });
 
 test("allows provisional live pricing while VAT and actual supplier costs are unconfirmed", async (context) => {
@@ -237,7 +234,7 @@ test("reports sanitized package details by product and bandwidth representation 
     ],
     vatPercent: "",
   });
-  const { ok, lines } = await verifySupplierIntegration();
+  const { ok, lines } = await verifySupplierIntegration({ includePackageMetadata: true });
   const summary = sanitizedSummary(lines);
 
   assert.equal(ok, false);

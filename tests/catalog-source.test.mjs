@@ -30,6 +30,7 @@ test("defaults catalog source to temporary and selects live mode explicitly", (c
 });
 
 test("keeps the temporary source independent of the supplier when it is selected", async (context) => {
+  const connection = context.mock.method(loadModule("next/server"), "connection", async () => {});
   const { getStorefrontCatalog } = configureSource(context, undefined);
   const supplierRequest = context.mock.method(globalThis, "fetch", async () => {
     throw new Error("temporary mode must not request the supplier");
@@ -39,6 +40,7 @@ test("keeps the temporary source independent of the supplier when it is selected
   assert.equal(catalog.source, "temporary");
   assert.ok(catalog.products.length > 0);
   assert.ok(catalog.homepageProducts.length > 0);
+  assert.equal(connection.mock.callCount(), 1);
   assert.equal(supplierRequest.mock.callCount(), 0);
 });
 

@@ -12,11 +12,11 @@ async function PaymentHistory({ customer }: { customer: DashboardUser }) {
 
   return (
     <section className="surface" aria-labelledby="payment-history-heading">
-      <h2 id="payment-history-heading" className="dash-record-heading">Sandbox payment history</h2>
+      <h2 id="payment-history-heading" className="dash-record-heading">Payment history</h2>
       {payments.length ? <PaymentTable payments={payments} /> : (
-        <DashboardEmptyState title="No invoices yet" heading="h3"
+        <DashboardEmptyState title="No payments yet" heading="h3"
           action={{ href: dashboardLinks.orders.href, label: "View order history" }}>
-          {customer.role === "CUSTOMER" ? "Sandbox order payments will appear here." : "Payment history is available to customer accounts."}
+          {customer.role === "CUSTOMER" ? "Your payment history will appear here." : "Payment history is available to customer accounts."}
         </DashboardEmptyState>
       )}
     </section>

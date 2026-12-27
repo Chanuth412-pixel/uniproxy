@@ -122,4 +122,4 @@ Periodic execution, retry scheduling and operational monitoring are not yet impl
    npm.cmd run payments:reconcile -- --run-settlement-sandbox
    ```
 
-5. Verify a successful settlement shows **Paid** in Orders and Payments. If delivery fails, check the public route and sandbox secret. If settlement requires review, inspect the worker summary and persisted evidence. The settlement guard sends numeric `pay_amount` or `actually_paid` fields to review with `amount_precision_unconfirmed`; automatic settlement requires exact decimal strings.
+5. Verify that successful settlement shows **Paid** in Orders and Payments. Run `npm.cmd run fulfillment:worker -- --once` against the same isolated environment. Verify the result in My Proxies and verify an available sandbox credential download with the owning account. If settlement requires review, inspect the worker summary and persisted evidence. New provider lookups preserve numeric amounts as exact decimal strings from the HTTP response. Previously recorded evidence containing numeric payment amounts still requires review with `amount_precision_unconfirmed`.

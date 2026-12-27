@@ -4,7 +4,7 @@ async function main() {
   loadEnvFile(".env");
 
   const { verifySupplierIntegration } = await import("./supplier-verification");
-  const result = await verifySupplierIntegration();
+  const result = await verifySupplierIntegration({ includePackageMetadata: process.argv.includes("--package-metadata") });
   console.log(result.lines.join("\n"));
   if (!result.ok) process.exitCode = 1;
 }

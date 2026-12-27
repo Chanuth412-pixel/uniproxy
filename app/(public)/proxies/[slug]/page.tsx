@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { Configurator } from "../../../components/catalog/configurator";
-import { showCatalogDiagnostics } from "../../../components/catalog/diagnostics";
 import { ProductFeatures, ProductHero, ProductLocations, ProductUses, RelatedProducts } from "../../../components/catalog/product-details";
 import { FaqSection } from "../../../components/faq-section";
 import { ButtonLink, SectionHeading } from "../../../components/ui";
@@ -30,17 +29,14 @@ async function ProductPricing({ id }: { id: (typeof productPageIds)[number] }) {
     return <div className="surface config-unavailable" role="status">
       {catalog.source === "catproxies" && !catalog.products
         ? "Pricing is temporarily unavailable. Please check back shortly."
-        : "There are no packages available for this product in the selected catalog."}
+        : "No packages are available for this plan right now."}
     </div>;
   }
   return (
     <>
-      <Configurator product={product} catalogSource={catalog.source} />
+      <Configurator product={product} />
       {catalog.freshness === "stale" && (
         <p className="catalog-pricing-source" role="status">These prices may be out of date. Please check back for current prices before continuing.</p>
-      )}
-      {showCatalogDiagnostics && (
-        <p className="catalog-pricing-source">[dev] {catalog.source === "catproxies" ? "Live supplier catalog" : "Temporary catalog · checkout preview only"}</p>
       )}
     </>
   );

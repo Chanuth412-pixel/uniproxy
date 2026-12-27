@@ -194,6 +194,12 @@ export async function settleSandboxPayment(
       return review("provider_identity_mismatch");
     }
 
+    // Older evidence may contain a decimal rounded by JSON.parse.
+    if (event.payload && typeof event.payload === "object" && !Array.isArray(event.payload)
+      && (typeof event.payload.pay_amount === "number" || typeof event.payload.actually_paid === "number")) {
+      return review("amount_precision_unconfirmed");
+    }
+
     // Confirm that saved evidence still matches
     // the independently retrieved provider response.
     if (

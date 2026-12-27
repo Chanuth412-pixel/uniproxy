@@ -64,7 +64,7 @@ export function DashboardAccountMenu({ email, isAdmin }: { email: string; isAdmi
         <p>Signed in as <span>{email}</span></p>
         <Link href={dashboardLinks.settings.href} className="dash-menu-item" onNavigate={close}>Account settings</Link>
         {isAdmin && <Link href="/admin" className="dash-menu-item" onNavigate={close}>Administration</Link>}
-        <Link href="/" className="dash-menu-item" onNavigate={close}>Public website</Link>
+        <Link href="/" className="dash-menu-item" onNavigate={close}>Visit website</Link>
         <ThemeControl variant="menu" />
         <form action={logout}>
           <button type="submit" className="dash-menu-item">Log out</button>

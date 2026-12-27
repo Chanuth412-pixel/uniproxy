@@ -8,8 +8,8 @@ export const metadata: Metadata = { title: dashboardLinks.support.label };
 
 const questions = [
   ["How do I choose between Datacenter and IPv6?", "Choose Datacenter when you need an IP pool with a set size and want to allocate it across countries. Choose IPv6 for destinations that support IPv6, with a traffic package or fixed-speed unlimited plan."],
-  ["Can I place an order from the checkout preview?", "The checkout shows the available action for your plan. Test orders save your selection. Where sandbox payment is available, a verified payment queues a simulation."],
-  ["Where will I find proxy connection details?", "Open My Proxies to view sandbox fulfillment and download available credentials. Use Orders and Payment History to review your records."],
+  ["Where can I review my orders?", "Open Orders to see your plan and order status. Open Payment History to review payments."],
+  ["Where will I find proxy connection details?", "Open My Proxies to check delivery and download available credentials."],
 ] as const;
 
 function SupportContent() {

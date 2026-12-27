@@ -13,9 +13,9 @@ async function PlanAllowances({ user }: { user: DashboardUser }) {
     <section className="surface" aria-labelledby="plan-allowances">
       <h2 className="dash-record-heading" id="plan-allowances">Traffic allowances</h2>
       {plans.length ? <ProxyPlanTable plans={plans} showAllowance /> : (
-        <DashboardEmptyState title="No sandbox plans yet" heading="h3"
+        <DashboardEmptyState title="No traffic allowances yet" heading="h3"
           action={{ href: dashboardLinks.proxies.href, label: "View proxy plans" }}>
-          Plan allowances appear here after sandbox payment settles.
+          Your plan allowances will appear here after payment.
         </DashboardEmptyState>
       )}
     </section>
@@ -25,7 +25,7 @@ async function PlanAllowances({ user }: { user: DashboardUser }) {
 export default function UsagePage() {
   return (
     <>
-      <DashboardHeading title={dashboardLinks.usage.label} description="Sandbox plans have traffic allowances. Usage measurements require live service." />
+      <DashboardHeading title={dashboardLinks.usage.label} description="Traffic usage measurements are currently unavailable." />
       <DashboardContent render={(user) => <PlanAllowances user={user} />} />
     </>
   );
