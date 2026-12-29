@@ -15,6 +15,7 @@ import {
 
 import {
   PaymentPersistenceError,
+  reconciledPaymentProgress,
   transitionInvoiceAttempt,
 } from "./payment-store.server";
 
@@ -220,7 +221,7 @@ export async function createPaymentInvoice(
           customer: { role: "CUSTOMER" },
         },
       },
-      include: { payment: true },
+      include: { payment: true, providerPayments: reconciledPaymentProgress },
     });
 
   const attempt = await loadAttempt();
@@ -229,7 +230,7 @@ export async function createPaymentInvoice(
     throw new PaymentPersistenceError("forbidden");
   }
 
-  if (attempt.payment.status !== "PENDING") {
+  if (attempt.payment.status !== "PENDING" || attempt.providerPayments.length > 0) {
     return { status: "not_payable" };
   }
 
@@ -261,7 +262,7 @@ export async function createPaymentInvoice(
       throw new PaymentPersistenceError("forbidden");
     }
 
-    if (current.payment.status !== "PENDING") {
+    if (current.payment.status !== "PENDING" || current.providerPayments.length > 0) {
       return { status: "not_payable" };
     }
 
@@ -270,10 +271,11 @@ export async function createPaymentInvoice(
 
   try {
     // The database claim finishes before this API request.
-    const invoice = await createNowPaymentsInvoice(
-      { ...request, ipnCallbackUrl: getNowPaymentsSandboxIpnCallbackUrl() },
-      "sandbox",
-    );
+    const ipnCallbackUrl = getNowPaymentsSandboxIpnCallbackUrl();
+    const paymentHistoryUrl = new URL("/dashboard/payments", ipnCallbackUrl).href;
+    const invoice = await createNowPaymentsInvoice({
+      ...request, ipnCallbackUrl, successUrl: paymentHistoryUrl, cancelUrl: paymentHistoryUrl,
+    }, "sandbox");
 
     if (!getTrustedInvoiceUrl(invoice.invoice_url)) {
       throw new NowPaymentsError("invalid_response");

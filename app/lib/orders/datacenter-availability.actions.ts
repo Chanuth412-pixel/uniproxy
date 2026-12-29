@@ -19,7 +19,7 @@ async function validateAvailability<Source extends CatalogPricingSource>(
   const context = getCheckoutContext(request.selection, catalog, source);
   if (!context) return { ok: false, message: "This package is no longer available. Return to pricing and choose another." };
   if (context.quoteNeedsConfirmation) {
-    return { ok: false, message: "The quote changed. Refresh the checkout preview and confirm the current price first." };
+    return { ok: false, message: "The quote changed. Refresh checkout and confirm the current price first." };
   }
 
   const result = await validateDatacenterCheckoutAvailability(form, catalog);
@@ -41,7 +41,7 @@ export async function checkDatacenterAvailability(
 
   const result = await getSupplierCatalogForCheckout();
   if (!result.catalog) {
-    return { ok: false, message: "The live catalog is unavailable or stale. Refresh the preview and try again." };
+    return { ok: false, message: "Current package prices are unavailable. Please try again shortly." };
   }
   return validateAvailability(form, request, result.catalog, source);
 }

@@ -1,6 +1,6 @@
 # UniProxy Windows RDP preview deployment
 
-Use elevated Windows PowerShell 5.1 on the client's Windows Server 2022 Standard x64 host (4 cores, 8 GB RAM). PASTE.AD already uses port 3000. UniProxy will run at `127.0.0.1:3001` behind the existing Caddy instance. The deployment uses PostgreSQL 17.12 at `127.0.0.1:5432` and the existing `uniproxy` database and role.
+Use elevated Windows PowerShell 5.1 on the client's Windows Server 2022 Standard x64 host (4 cores, 8 GB RAM). PASTE.AD already uses port 3000. UniProxy will run at `127.0.0.1:3001` behind the existing Caddy instance. The deployment uses PostgreSQL 17.12 at `127.0.0.1:5432` and the existing `uniproxy` database and role. See [Commercial launch](COMMERCIAL_LAUNCH.md) before using the release on a customer hostname.
 
 ## 1. Check the host and stage the release
 
@@ -42,6 +42,29 @@ Copy-Item -LiteralPath 'C:\Staging\WinSW-x64.exe' -Destination "$services\UniPro
 
 The database check should report `uniproxy` for both fields. Use a fresh `C:\UniProxy` directory for these first-deployment commands.
 
+### Upgrade an existing acceptance preview
+
+Use the existing WinSW service, Node.js installation, restricted `app\.env`, and Caddy site. Back up the database with the command in section 3 before upgrading. Stop `UniProxyFulfillment` if it is running, then stop `UniProxyApp`. Stage the reviewed source release in the service's app directory, preserving the restricted `.env` and its ACLs. For sandbox acceptance, confirm the environment points to the isolated database, sets `UNIPROXY_CUSTOMER_MODE=testing`, and uses sandbox-only payment credentials. Run these commands from an elevated PowerShell session after staging. Use the Node.js path configured in the existing WinSW service.
+
+```powershell
+$app = 'C:\UniProxy\app'
+$nodeDir = 'C:\UniProxy\node24'
+$env:Path = "$nodeDir;$env:Path"
+$npm = Join-Path $nodeDir 'npm.cmd'
+Set-Location $app
+
+& $npm ci --include=dev
+if ($LASTEXITCODE -ne 0) { throw 'Dependency installation failed.' }
+foreach ($task in 'db:generate', 'db:migrate', 'supplier:verify', 'build') {
+    & $npm run $task
+    if ($LASTEXITCODE -ne 0) { throw "Release check failed during $task." }
+}
+Start-Service UniProxyApp
+& "$app\deploy\windows\Test-Preview.ps1" -Port 3001
+```
+
+Check the public HTTPS callback from outside the preview network using [the callback probe](#sandbox-callback-through-preview-authentication). Then use the [sandbox runbook](PAYMENT_INTEGRATION.md#manual-sandbox-checkout-and-ipn-verification) to verify one signed provider delivery, settlement and simulated fulfillment on the acceptance database.
+
 ## 2. Select Node.js and configure the preview
 
 The client's Node.js 26.13.1 satisfies the engine ranges declared by the pinned Next.js 16.4.6 and Prisma 7.10.1 packages. Prisma 7.10.1's preinstall check still warns on Node.js 26, and the Prisma 7 support table lists Node.js 24. Use the latest supported Node.js 24 x64 Windows ZIP for UniProxy. Extract it in staging and copy its contents as shown below. Keep the installed Node.js 26.13.1 and npm 11.20.0 for PASTE.AD. [Prisma 7 system requirements](https://www.prisma.io/docs/orm/v7/reference/system-requirements) · [Node.js downloads](https://nodejs.org/en/download)
@@ -70,7 +93,7 @@ Run the initializer and enter the existing database password at its hidden promp
 
 The initializer produces `app\.env`, `services\UniProxyApp.xml` and `caddy\UniProxy.caddyfile` under the restricted root. Keep a single root `.env` and keep its settings out of machine and user environment overrides. Inherited process variables take precedence over `.env`. Preserve the file ACLs and keep the values out of shell arguments, transcripts, browser-prefixed variables and source control.
 
-The initializer selects the temporary catalog and disables both payment flags. For client acceptance with the live catalog, set `UNIPROXY_CATALOG_SOURCE=catproxies`, `CATPROXIES_SELLING_PRICE_POLICY=listed-price-provisional`, and a read-only `CATPROXIES_API_KEY` in the restricted app `.env`. Run `npm.cmd run supplier:verify` from the app directory and restart UniProxyApp so it reads the same configuration. Keep `PROXY_MARKUP_PERCENT=12`. The temporary catalog still supports IPv6 test orders. Datacenter allocations in both modes depend on current supplier stock.
+The initializer selects live customer mode and the CatProxies catalog with both payment flags disabled. Set a read-only `CATPROXIES_API_KEY` and keep `CATPROXIES_SELLING_PRICE_POLICY=listed-price-provisional` and `PROXY_MARKUP_PERCENT=12` in the restricted app `.env`. Run `npm.cmd run supplier:verify` from the app directory and restart UniProxyApp so it reads the same configuration. An isolated instance with `UNIPROXY_CUSTOMER_MODE=testing` and `UNIPROXY_CATALOG_SOURCE=temporary` can still create test orders. Datacenter allocations depend on current supplier stock.
 
 Enable only sandbox checkout for an isolated acceptance instance. Use the sandbox credentials and HTTPS callback from [the sandbox runbook](PAYMENT_INTEGRATION.md#manual-sandbox-checkout-and-ipn-verification). Leave production credentials and production payment activation out of the acceptance environment.
 

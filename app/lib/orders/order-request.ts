@@ -24,11 +24,11 @@ type OrderRequest = {
 type OrderError = { error: string };
 
 export function readOrderRequest(form: FormData, countrySource: "temporary" | "supplier" = "temporary"): OrderRequest | OrderError {
-  if (!(form instanceof FormData)) return { error: "Reopen the checkout preview before submitting an order." };
+  if (!(form instanceof FormData)) return { error: "Reopen checkout before submitting an order." };
   const [selectionValue] = form.getAll("selection");
   const [idempotencyKey] = form.getAll("idempotencyKey");
   if (form.getAll("idempotencyKey").length !== 1 || !isOrderUuid(idempotencyKey)) {
-    return { error: "Reopen the checkout preview before submitting an order." };
+    return { error: "Reopen checkout before submitting an order." };
   }
   if (form.getAll("selection").length !== 1 || typeof selectionValue !== "string" || selectionValue.length > 1024) {
     return { error: "Choose a valid Datacenter or IPv6 package." };

@@ -16,7 +16,7 @@ export const metadata: Metadata = {
 
 const questions = [
   ["How do I compare proxy plans?", "Choose the proxy type, then select the options shown for that product. The configurator updates the estimated total and displays the effective price per GB, IP or day where it applies."],
-  ["What is the smallest order?", `Packages start at ${formatTotal(minimumSellingCents)} USD. Minimum quantities vary by product, term and package.`],
+  ["What is the minimum order value?", `The order minimum is ${formatTotal(minimumSellingCents)} USD. Available packages vary by product and term.`],
   ["How are the plan types billed?", "Datacenter plans are priced by IP count, bandwidth and term. IPv6 plans are priced by traffic package or by speed and term."],
   ["Are these prices final?", "Prices are estimates in USD. Review your selection and total before placing an order."],
 ] as const;

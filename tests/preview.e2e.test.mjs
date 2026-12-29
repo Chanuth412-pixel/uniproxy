@@ -59,7 +59,7 @@ test("built preview serves isolated customer and admin dashboards", { timeout: 3
       stdio: "ignore", windowsHide: true,
       env: { ...process.env, NODE_ENV: "production", NEXT_TELEMETRY_DISABLED: "1", DATABASE_URL: connectionString,
         NOWPAYMENTS_ENABLED: "false", NOWPAYMENTS_ENVIRONMENT: "sandbox", UNIPROXY_SANDBOX_CHECKOUT_ENABLED: "false",
-        UNIPROXY_CATALOG_SOURCE: "temporary", CATPROXIES_API_KEY: "" },
+        UNIPROXY_CUSTOMER_MODE: "testing", UNIPROXY_CATALOG_SOURCE: "temporary", CATPROXIES_API_KEY: "" },
     });
     closed = new Promise((resolve) => child.once("close", resolve));
     let startupError;

@@ -397,7 +397,7 @@ async function withServiceFixture(t, run, options = {}) {
 
   try {
     await withDatabase(async (tx) => {
-      const order = await createOrder(tx);
+      const order = await createOrder(tx, "PAYABLE", options.order);
       const { payment, provider, event } = await createEvidence(tx, order, {
         pending: true,
         payload: options.savedPayload,
@@ -1111,6 +1111,31 @@ test("simulated fulfillment holds an invalid snapshot for review", async (t) => 
   });
 });
 
+for (const reason of ["INSUFFICIENT_BALANCE", "STOCK_UNAVAILABLE"]) {
+  test(`rehearsal records a definitive ${reason.toLowerCase()} without dispatching again`, async (t) => {
+    await withServiceFixture(t, async (ctx) => {
+      assert.equal((await settleSandboxPayment(ctx.database, ctx.event.id)).status, "settled");
+      await ctx.tx.orderFulfillment.update({ where: { orderId: ctx.order.id }, data: { createdAt: new Date(0) } });
+      const worker = { $transaction: (callback) => callback(ctx.tx) };
+      assert.equal((await processNextSimulatedFulfillment(worker)).status, "completed");
+      await prepareSupplierPurchase(ctx.tx, ctx.order.id, 2100);
+      let calls = 0;
+      const gateway = {
+        async purchase({ idempotencyKey }) { calls++; return { status: "rejected", idempotencyKey, reason }; },
+        async lookup() { assert.fail("A rejected order must stay rejected."); },
+      };
+      assert.deepEqual(await dispatchSupplierPurchase(ctx.tx, ctx.order.id, gateway), { status: "REJECTED" });
+      assert.equal(await dispatchSupplierPurchase(ctx.tx, ctx.order.id, gateway), null);
+      assert.equal(await reconcileSupplierPurchase(ctx.tx, ctx.order.id, gateway), null);
+      const purchase = await ctx.tx.supplierPurchase.findUniqueOrThrow({ where: { orderId: ctx.order.id } });
+      assert.equal(purchase.rejectionReason, reason);
+      assert.equal(purchase.supplierReference, null);
+      assert.equal(calls, 1);
+    }, { order: { packageId: "100", configuration: { variantId: "traffic" },
+      pricingSource: "CATPROXIES_LISTED_PRICE", supplierPackageId: "mock-ipv6-package" } });
+  });
+}
+
 async function verifySupplierPurchaseRecovery(database, orderId) {
   const purchases = await Promise.all([
     prepareSupplierPurchase(database, orderId, 2100),
@@ -1123,6 +1148,8 @@ async function verifySupplierPurchaseRecovery(database, orderId) {
   let requests = 0;
   let recovered = false;
   let observation = { status: "unknown" };
+  let lastLookupReference;
+  const providerReference = `mock-${orderId}`;
   const gateway = {
     async purchase(input) {
       requests++;
@@ -1136,8 +1163,9 @@ async function verifySupplierPurchaseRecovery(database, orderId) {
       recovered = true;
       throw new Error("Mock connection dropped after dispatch");
     },
-    async lookup(key) {
+    async lookup(key, reference) {
       assert.equal(key, purchases[0].idempotencyKey);
+      lastLookupReference = reference;
       return observation;
     },
   };
@@ -1154,9 +1182,17 @@ async function verifySupplierPurchaseRecovery(database, orderId) {
 
   observation = { status: "confirmed", idempotencyKey: "unrelated", reference: "wrong-reference", costCents: 2000 };
   assert.deepEqual(await reconcileSupplierPurchase(database, orderId, gateway), { status: "UNKNOWN" });
-  observation = { ...observation, idempotencyKey: purchases[0].idempotencyKey, costCents: 2101 };
+  assert.equal(lastLookupReference, null);
+  observation = { status: "provisioning", idempotencyKey: purchases[0].idempotencyKey, reference: providerReference };
   assert.deepEqual(await reconcileSupplierPurchase(database, orderId, gateway), { status: "UNKNOWN" });
-  observation = { ...observation, reference: `mock-${orderId}`, costCents: 2000 };
+  observation = { status: "confirmed", idempotencyKey: purchases[0].idempotencyKey, reference: providerReference, costCents: 2101 };
+  assert.deepEqual(await reconcileSupplierPurchase(database, orderId, gateway), { status: "UNKNOWN" });
+  assert.equal(lastLookupReference, providerReference);
+  observation = { ...observation, reference: "unrelated-provider-order", costCents: 2000 };
+  assert.deepEqual(await reconcileSupplierPurchase(database, orderId, gateway), { status: "UNKNOWN" });
+  observation = { status: "rejected", idempotencyKey: purchases[0].idempotencyKey, reason: "STOCK_UNAVAILABLE" };
+  assert.deepEqual(await reconcileSupplierPurchase(database, orderId, gateway), { status: "UNKNOWN" });
+  observation = { status: "confirmed", idempotencyKey: purchases[0].idempotencyKey, reference: providerReference, costCents: 2000 };
   assert.deepEqual(await reconcileSupplierPurchase(database, orderId, gateway), { status: "CONFIRMED" });
   assert.equal(await dispatchSupplierPurchase(database, orderId, gateway), null);
   assert.equal(requests, 1);

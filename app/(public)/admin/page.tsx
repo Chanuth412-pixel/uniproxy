@@ -20,13 +20,16 @@ const purchaseLabels = {
   CONFIRMED: "Confirmed",
   REJECTED: "Rejected",
 } as const;
+const rejectionLabels: Record<string, string> = {
+  INSUFFICIENT_BALANCE: "Insufficient supplier balance", STOCK_UNAVAILABLE: "Supplier stock unavailable", SUPPLIER_REJECTED: "Supplier rejected the purchase",
+};
 const date = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" });
 
 async function AdminAccount({ searchParams }: AdminProps) {
   const user = await requireAdmin();
   const { status } = await searchParams;
   const filter = fulfillmentStatuses.find((value) => value === status);
-  const { counts, jobs, paymentReviews, uncertainInvoices, reviews } = await loadAdminOperations(getDatabase(), user, filter);
+  const { counts, jobs, paymentReviews, uncertainInvoices, callbackQueue, reviews } = await loadAdminOperations(getDatabase(), user, filter);
   return (
     <div className="admin-operations">
       <AccountArea email={user.email} heading="Administrator account">
@@ -38,6 +41,9 @@ async function AdminAccount({ searchParams }: AdminProps) {
           <dl className="dash-details">
             <div><dt>Payment events needing review</dt><dd>{paymentReviews}</dd></div>
             <div><dt>Uncertain invoice attempts</dt><dd>{uncertainInvoices}</dd></div>
+            <div><dt>Pending callbacks</dt><dd>{callbackQueue._count._all}</dd></div>
+            {callbackQueue._min.receivedAt && <div><dt>Oldest pending callback (UTC)</dt>
+              <dd><time dateTime={callbackQueue._min.receivedAt.toISOString()}>{date.format(callbackQueue._min.receivedAt)}</time></dd></div>}
           </dl>
         </section>
         <section className="surface dash-info-panel" aria-labelledby="admin-fulfillment">
@@ -67,7 +73,11 @@ async function AdminAccount({ searchParams }: AdminProps) {
                   <td><strong>{fulfillmentLabels[job.status]}</strong>
                     {job.payment.deliverySuspendedAt ? <span>Delivery suspended after refund</span>
                       : job.failureCode && <span>Invalid purchase snapshot</span>}</td>
-                  <td>{job.supplierPurchase ? purchaseLabels[job.supplierPurchase.status] : "No rehearsal recorded"}</td>
+                  <td>{job.supplierPurchase ? <>
+                    {purchaseLabels[job.supplierPurchase.status]}
+                    {job.supplierPurchase.status === "UNKNOWN" && job.supplierPurchase.supplierReference && <div>Supplier order recorded</div>}
+                    {job.supplierPurchase.rejectionReason && <div>{rejectionLabels[job.supplierPurchase.rejectionReason]}</div>}
+                  </> : "No rehearsal recorded"}</td>
                 </tr>
               ))}</tbody>
             </table>

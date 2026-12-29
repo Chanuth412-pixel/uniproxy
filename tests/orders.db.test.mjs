@@ -29,6 +29,7 @@ const order = {
 
 const loadModule = createRequire(import.meta.url);
 delete process.env.PROXY_MARKUP_PERCENT;
+process.env.UNIPROXY_CUSTOMER_MODE = "testing";
 const { mapCatProxiesCatalog } = loadModule("../app/lib/supplier/catalog-mapping.server.ts");
 const { validatePayableOrderRequest } = loadModule("../app/lib/orders/payable-order-request.server.ts");
 

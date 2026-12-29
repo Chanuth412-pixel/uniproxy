@@ -10,6 +10,7 @@ const { processSandboxSettlementBatch } =
 
 function setupEnvironment(t, overrides = {}) {
   const settings = {
+    UNIPROXY_CUSTOMER_MODE: "testing",
     NOWPAYMENTS_ENABLED: "true",
     NOWPAYMENTS_ENVIRONMENT: "sandbox",
     ...overrides,

@@ -166,7 +166,7 @@ export function buildDatacenterVariant<Source extends CatalogPricingSource>(
     defaultOffer: "30.1000.1000",
     extras: datacenterExtras,
     includes: ["10 Gbps network", "HTTP, SOCKS5 and UDP", "Username and password or IP binding", "Static or rotating per connection", "IP allocation by country"],
-    note: "Split your IPs across the listed countries in the checkout preview.",
+    note: "Split your IPs across the listed countries at checkout.",
   };
 }
 

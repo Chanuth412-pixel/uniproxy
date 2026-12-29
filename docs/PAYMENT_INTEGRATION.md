@@ -94,14 +94,15 @@ The worker does not settle payments or change customer balances.
 
 Run its automated tests using `npm.cmd run test:payments:worker`.
 
-Periodic execution, retry scheduling and operational monitoring are not yet implemented.
+Transient provider lookups retry on subsequent runs. Each callback keeps its attempt count and next eligible lookup in PostgreSQL. A rate limit ends the current scan, and six transient failures move the event to administrator review. Run the bounded command on an operator-managed schedule on the isolated acceptance host. The administrator queue shows pending count and oldest receipt time.
 
 ## Manual sandbox checkout and IPN verification
 
-1. Use an isolated UniProxy instance with a migrated test database and a customer account. Route a publicly reachable HTTPS hostname to that instance. Allow NOWPayments to POST directly to `/api/payments/nowpayments/sandbox/ipn`.
+1. Use an isolated UniProxy instance with a migrated test database and a customer account. Route a publicly reachable HTTPS hostname to that instance. Allow NOWPayments to POST directly to `/api/payments/nowpayments/sandbox/ipn`. Use the preview site's hostname for the callback URL. The hosted invoice also uses that origin to return customers to Payment History after they finish or cancel. Payment History shows the status recorded by UniProxy after verification.
 2. Set the following in the instance's server environment. For local testing, put the same settings and `DATABASE_URL` in the project `.env` used by the worker command. Use the sandbox API key and matching sandbox IPN signing secret. The callback URL must use HTTPS and the exact route, without credentials, a query string or a fragment. Replace the example hostname with yours.
 
    ```dotenv
+   UNIPROXY_CUSTOMER_MODE=testing
    NOWPAYMENTS_ENABLED=true
    NOWPAYMENTS_ENVIRONMENT=sandbox
    NOWPAYMENTS_SANDBOX_API_KEY=

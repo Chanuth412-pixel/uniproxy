@@ -46,3 +46,7 @@ export async function allowAuthenticationAttempt(mode: "login" | "register", ema
   const sourceAllowed = await incrementBucket(`source:${clientIp ?? "shared"}`, clientIp ? 30 : 120);
   return sourceAllowed && await incrementBucket(`account:${mode}:${email}`, mode === "login" ? 8 : 5);
 }
+
+export function allowPasswordChangeAttempt(userId: string) {
+  return incrementBucket(`password-change:${userId}`, 5);
+}

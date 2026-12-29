@@ -26,21 +26,22 @@ export function getDatacenterAllocationStatus(
 
 const DatacenterAllocationContext = createContext<({
   count: number;
-  locations: readonly Location[];
+  locations: readonly Location[] | null;
   allocations: Readonly<Record<string, number>>;
   setAllocation: (id: string, quantity: number) => void;
 } & ReturnType<typeof getDatacenterAllocationStatus>) | null>(null);
 
-export function DatacenterAllocationProvider({ count, locations = [], children }: {
+export function DatacenterAllocationProvider({ count, locations = null, children }: {
   count: number;
-  locations?: readonly Location[];
+  locations?: readonly Location[] | null;
   children: ReactNode;
 }) {
   const [allocations, setAllocations] = useState<Readonly<Record<string, number>>>({});
-  const status = getDatacenterAllocationStatus(count, locations, allocations);
+  const inStock = locations?.filter(({ available }) => available !== 0) ?? null;
+  const status = getDatacenterAllocationStatus(count, inStock ?? [], allocations);
   return (
     <DatacenterAllocationContext value={{
-      count, locations, allocations, ...status,
+      count, locations: inStock, allocations, ...status,
       setAllocation: (id, quantity) => setAllocations((current) => ({ ...current, [id]: quantity })),
     }}>
       {children}
@@ -60,14 +61,30 @@ export function DatacenterAllocation({ forOrder = false, forSandbox = false, ava
   idempotencyKey?: string;
 }) {
   const allocation = useContext(DatacenterAllocationContext);
-  const [availabilityState, submitAvailability, pending] = useActionState(availabilityAction ?? unavailableAction, null);
+  const [checked, submitAvailability, pending] = useActionState(async (_previous: {
+    selection: FormDataEntryValue | null;
+    quantities: string[];
+    result: DatacenterAvailabilityState;
+  } | null, form: FormData) => ({
+    selection: form.get("selection"),
+    quantities: allocation?.locations?.map(({ id }) => `${id}:${Number(form.get(`allocation.${id}`))}`) ?? [],
+    result: await (availabilityAction ?? unavailableAction)(null, form),
+  }), null);
   const formStatus = useFormStatus();
   if (!allocation) throw new Error("Datacenter allocation requires its checkout provider.");
 
   const { count, locations, allocations, setAllocation, remaining, exceedsStock, ready } = allocation;
+  if (!locations?.length) return (
+    <p className="allocation-status" role="status">
+      {locations ? "Datacenter country pools are out of stock." : "Datacenter country availability is temporarily unavailable. Check back shortly."}
+    </p>
+  );
   const totalAvailable = locations.reduce((sum, location) => sum + (location.available ?? count), 0);
+  const quantities = locations.map(({ id }) => `${id}:${allocations[id] ?? 0}`);
+  const currentCheck = checked && checked.selection === selection && checked.quantities.length === quantities.length
+    && quantities.every((quantity, index) => checked.quantities[index] === quantity) ? checked.result : null;
   const status = locations.some(({ available }) => available !== undefined) && totalAvailable < count
-    ? "Current country stock is below the IP count for this package."
+    ? "There aren’t enough IPs in stock for this package. Try a smaller package."
     : exceedsStock ? "Adjust the IP quantities to match current country stock."
     : remaining === 0 ? "All IPs allocated."
     : remaining > 0 ? `${remaining.toLocaleString("en-US")} IPs left to allocate.`
@@ -89,14 +106,14 @@ export function DatacenterAllocation({ forOrder = false, forSandbox = false, ava
             }} /></label>
         ))}
       </div>
-      <p className="allocation-status" data-invalid={remaining < 0 || exceedsStock} role="status">{locations.length ? status : "No country pools are available."}</p>
-      {availabilityAction && locations.length > 0 && (
+      <p className="allocation-status" data-invalid={remaining < 0 || exceedsStock} role="status">{status}</p>
+      {availabilityAction && totalAvailable >= count && (
         <>
           <button className="button button--secondary" type="submit" formAction={forSandbox ? submitAvailability : undefined}
             disabled={pending || formStatus.pending || !ready}>
             {pending ? "Checking availability…" : "Check current availability"}
           </button>
-          <p className="allocation-status" role="status" aria-live="polite">{availabilityState?.message ?? "A stock check does not reserve the selected IPs."}</p>
+          <p className="allocation-status" role="status" aria-live="polite">{currentCheck?.message ?? "A stock check does not reserve the selected IPs."}</p>
         </>
       )}
     </fieldset>

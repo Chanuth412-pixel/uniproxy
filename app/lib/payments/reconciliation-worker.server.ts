@@ -12,6 +12,7 @@ import {
 } from "./payment-store.server";
 
 import { NowPaymentsError } from "./nowpayments.server";
+import { isCustomerTesting } from "../customer-mode.server";
 
 type BatchCursor = {
   receivedAt: Date;
@@ -22,6 +23,9 @@ type BatchOptions = {
   limit?: number;
   cursor?: BatchCursor;
 };
+
+const retryableProviderErrors = new Set(["timeout", "network", "rate_limit", "supplier_error"]);
+const maximumFailures = 6;
 
 export async function processSandboxReconciliationBatch(
   database: PrismaClient,
@@ -39,7 +43,7 @@ export async function processSandboxReconciliationBatch(
     throw new NowPaymentsError("disabled");
   }
 
-  if (environment !== "sandbox") {
+  if (environment !== "sandbox" || !isCustomerTesting()) {
     throw new NowPaymentsError("configuration");
   }
 
@@ -60,6 +64,7 @@ export async function processSandboxReconciliationBatch(
       environment: "SANDBOX",
       source: "IPN",
       processingStatus: "PENDING",
+      AND: [{ OR: [{ retryAfter: null }, { retryAfter: { lte: new Date() } }] }],
 
       ...(cursor
         ? {
@@ -88,6 +93,7 @@ export async function processSandboxReconciliationBatch(
     select: {
       id: true,
       receivedAt: true,
+      retryCount: true,
     },
   });
 
@@ -97,6 +103,8 @@ export async function processSandboxReconciliationBatch(
     reviewRequired: 0,
     alreadyProcessed: 0,
     deferred: 0,
+    retryScheduled: 0,
+    throttled: false,
     failed: 0,
     failedEventIds: [] as string[],
   };
@@ -125,8 +133,28 @@ export async function processSandboxReconciliationBatch(
           summary.deferred++;
           break;
       }
-    } catch {
-      // One failed event must not stop the entire batch.
+    } catch (error) {
+      if (error instanceof NowPaymentsError && retryableProviderErrors.has(error.code)) {
+        const retryCount = event.retryCount + 1;
+        const exhausted = retryCount >= maximumFailures;
+        const backoffSeconds = Math.max(error.code === "rate_limit" ? 120 : 30, 30 * 2 ** event.retryCount);
+        try {
+          const { count } = await database.paymentEvent.updateMany({
+            where: { id: event.id, environment: "SANDBOX", source: "IPN", processingStatus: "PENDING", retryCount: event.retryCount },
+            data: exhausted ? {
+              retryCount, retryAfter: null, processingStatus: "REVIEW_REQUIRED",
+              reasonCode: "provider_lookup_retry_exhausted", processedAt: new Date(),
+            } : { retryCount, retryAfter: new Date(Date.now() + backoffSeconds * 1000) },
+          });
+          if (count && exhausted) summary.reviewRequired++;
+          else if (count) summary.retryScheduled++;
+        } catch {
+          summary.failed++;
+          summary.failedEventIds.push(event.id);
+        }
+        if (error.code === "rate_limit") { summary.throttled = true; break; }
+        continue;
+      }
       summary.failed++;
       summary.failedEventIds.push(event.id);
     }
@@ -138,7 +166,7 @@ export async function processSandboxReconciliationBatch(
     ...summary,
 
     nextCursor:
-      events.length === limit && lastEvent
+      !summary.throttled && events.length === limit && lastEvent
         ? {
             receivedAt: lastEvent.receivedAt,
             id: lastEvent.id,

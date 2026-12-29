@@ -152,8 +152,6 @@
 .hero-actions { display: flex; gap: 16px; margin-top: 37px; }
 .hero-actions .button { min-height: 58px; padding-inline: 26px; font-size: 1.02rem; border-radius: 12px; }
 .hero-actions .button--secondary { border-width: 2px; padding-inline: 30px; }
-.hero-note { display: flex; align-items: center; gap: 7px; margin-top: 17px; color: var(--muted); font-size: .875rem; }
-.hero-note svg { flex: none; width: 16px; height: 16px; }
 .hero-visual { position: relative; display: grid; align-items: center; min-width: 0; min-height: 480px; }
 .hero-art { position: relative; width: 100%; height: auto; animation: fox-fade var(--slow) var(--ease) 200ms both; }
 
@@ -374,7 +372,7 @@
 .faq-layout .section-heading { margin: 0 0 14px; text-align: left; }
 .faq-layout .section-heading h2 { text-wrap: pretty; }
 .faq-layout > div:first-child > p { color: var(--muted); }
-.faq-layout a, .support-panel a { color: var(--green); text-decoration: underline; text-underline-offset: 3px; }
+.faq-layout a { color: var(--green); text-decoration: underline; text-underline-offset: 3px; }
 .faq-list { display: grid; gap: 9px; }
 .faq-list details { border-radius: 10px; transition: border-color var(--fast) var(--ease); overflow: clip; }
 .faq-list details:hover, .faq-list details[open] { border-color: color-mix(in srgb, var(--green) 45%, var(--border)); }
@@ -397,28 +395,6 @@
 .footer-bottom a { display: flex; align-items: center; gap: 6px; }
 .footer-bottom svg { rotate: 180deg; }
 
-.support-popover { position: fixed; z-index: 8; right: 19px; bottom: 19px; }
-.support-popover summary {
-  display: grid;
-  place-items: center;
-  width: 49px;
-  height: 49px;
-  border-radius: 50%;
-  border: 1px solid color-mix(in srgb, var(--button-fill) 78%, var(--button-text));
-  background: var(--button-fill);
-  color: var(--button-text);
-  box-shadow: 0 7px 30px #0005;
-  list-style: none;
-}
-.support-popover summary::-webkit-details-marker { display: none; }
-.support-close, .support-popover[open] .support-message { display: none; }
-.support-popover[open] .support-close { display: block; }
-.support-panel { position: absolute; bottom: calc(100% + 12px); right: 0; display: flex; gap: 11px; width: min(300px, calc(100vw - 38px)); padding: 15px; box-shadow: 0 8px 35px #0005; animation: dropdown-in var(--fast) var(--ease); }
-.support-panel .icon-tile { width: 37px; height: 37px; }
-.support-panel .icon-tile svg { width: 18px; height: 18px; }
-.support-panel p { color: var(--muted); font-size: .87rem; margin: 5px 0 7px; }
-.support-panel a { display: inline-flex; align-items: center; gap: 4px; font-size: .89rem; }
-.support-panel a svg { width: 14px; height: 14px; }
 
 @media (max-width: 960px) {
   :root { --header-height: 96px; }
@@ -480,7 +456,7 @@
   .hero h1 .hero-title-tail em { display: inline; }
   .hero-description, .hero .check-list { margin-top: 18px; }
   .hero .check-list { gap: 7px; }
-  .hero .check-list li, .hero-note { justify-content: center; }
+  .hero .check-list li { justify-content: center; }
   .hero-actions { justify-content: center; }
   .hero-visual { min-height: 0; width: min(100%, 480px); margin-inline: auto; padding-block: 14px 8px; }
   .use-case-art { width: min(100%, 420px); margin-inline: auto; }
@@ -514,8 +490,6 @@
   .comparison-table { font-size: .82rem; }
   .footer-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 23px 12px; }
   .footer-bottom { padding-right: 47px; }
-  .support-popover { right: 12px; bottom: 12px; }
-  .support-popover summary { width: 44px; height: 44px; }
 }
 
 @media (max-width: 360px) {

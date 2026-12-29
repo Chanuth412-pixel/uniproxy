@@ -2,15 +2,18 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import * as providerModule from "../app/lib/payments/nowpayments.server.ts";
 
 import * as workerModule
   from "../app/lib/payments/reconciliation-worker.server.ts";
 
 const { processSandboxReconciliationBatch } =
   workerModule.default ?? workerModule;
+const { NowPaymentsError } = providerModule.default ?? providerModule;
 
 function setup(t, statuses = []) {
   const settings = {
+    UNIPROXY_CUSTOMER_MODE: "testing",
     NOWPAYMENTS_ENABLED: "true",
     NOWPAYMENTS_ENVIRONMENT: "sandbox",
   };
@@ -40,9 +43,11 @@ function setup(t, statuses = []) {
   const events = statuses.map((_, index) => ({
     id: randomUUID(),
     receivedAt: new Date(Date.now() + index),
+    retryCount: 0,
   }));
 
   const processed = [];
+  const updates = [];
 
   let query;
 
@@ -51,6 +56,10 @@ function setup(t, statuses = []) {
       async findMany(options) {
         query = options;
         return events.slice(0, options.take);
+      },
+      async updateMany(options) {
+        updates.push(options);
+        return { count: 1 };
       },
     },
   };
@@ -67,6 +76,7 @@ function setup(t, statuses = []) {
     if (status === "failed") {
       throw new Error("Simulated provider failure");
     }
+    if (status === "rate_limit" || status === "timeout") throw new NowPaymentsError(status);
 
     return { status };
   }
@@ -76,6 +86,7 @@ function setup(t, statuses = []) {
     events,
     reconcile,
     processed,
+    updates,
     query: () => query,
   };
 }
@@ -142,8 +153,30 @@ test("respects the batch limit", async (t) => {
 
   assert.deepEqual(
     result.nextCursor,
-    ctx.events[1],
+    { id: ctx.events[1].id, receivedAt: ctx.events[1].receivedAt },
   );
+});
+
+test("persists a rate-limit backoff and stops provider calls for this batch", async (t) => {
+  const ctx = setup(t, ["rate_limit", "recorded"]);
+  const result = await processSandboxReconciliationBatch(ctx.database, { limit: 2 }, ctx.reconcile);
+  assert.equal(result.throttled, true);
+  assert.equal(result.retryScheduled, 1);
+  assert.equal(result.nextCursor, null);
+  assert.equal(ctx.processed.length, 1);
+  assert.equal(ctx.updates[0].where.retryCount, 0);
+  assert.equal(ctx.updates[0].where.processingStatus, "PENDING");
+  assert.equal(ctx.updates[0].data.retryCount, 1);
+  assert.ok(ctx.updates[0].data.retryAfter.getTime() - Date.now() >= 119_000);
+});
+
+test("sends the sixth transient failure to review", async (t) => {
+  const ctx = setup(t, ["timeout"]);
+  ctx.events[0].retryCount = 5;
+  const result = await processSandboxReconciliationBatch(ctx.database, {}, ctx.reconcile);
+  assert.equal(result.reviewRequired, 1);
+  assert.equal(ctx.updates[0].data.processingStatus, "REVIEW_REQUIRED");
+  assert.equal(ctx.updates[0].data.reasonCode, "provider_lookup_retry_exhausted");
 });
 
 test("uses the cursor to continue scanning", async (t) => {

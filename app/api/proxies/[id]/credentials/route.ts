@@ -1,4 +1,5 @@
 import { readRequestUser } from "../../../../lib/auth/authorization.server";
+import { isCustomerTesting } from "../../../../lib/customer-mode.server";
 import { getDatabase } from "../../../../lib/db.server";
 import { readCustomerProxyCredential } from "../../../../lib/fulfillment/proxy-credentials.server";
 
@@ -10,6 +11,7 @@ const privateHeaders = {
 };
 
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  if (!isCustomerTesting()) return new Response(null, { status: 404, headers: privateHeaders });
   const fetchSite = request.headers.get("sec-fetch-site");
   if (fetchSite && fetchSite !== "same-origin" && fetchSite !== "none") {
     return new Response(null, { status: 404, headers: privateHeaders });
@@ -25,6 +27,6 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       headers: { ...privateHeaders, "Content-Disposition": 'attachment; filename="uniproxy-credentials.json"' },
     });
   } catch {
-    return new Response("Proxy credentials are temporarily unavailable.", { status: 503, headers: privateHeaders });
+    return new Response("Proxy credentials are currently unavailable.", { status: 503, headers: privateHeaders });
   }
 }

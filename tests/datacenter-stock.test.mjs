@@ -140,12 +140,15 @@ test("accepts Brazil in supplier checkout and renders its allocation field from 
   const live = renderToStaticMarkup(createElement(CheckoutQuote, { ...props, allocationLocations: locations }));
   assert.match(live, /Brazil<\/span><input[^>]*name="allocation\.br"/);
   assert.doesNotMatch(live, /8192|1792|1024/);
-  const temporary = renderToStaticMarkup(createElement(CheckoutQuote, props));
-  assert.doesNotMatch(temporary, /Brazil|allocation\.br/);
-  assert.doesNotMatch(temporary, /United States|allocation\.us/);
-  const unavailable = renderToStaticMarkup(createElement(CheckoutQuote, { ...props, allocationLocations: [] }));
-  assert.match(unavailable, /No country pools are available/);
+  const unavailable = renderToStaticMarkup(createElement(CheckoutQuote, props));
+  assert.match(unavailable, /country availability is temporarily unavailable/);
+  assert.doesNotMatch(unavailable, /Brazil|United States/);
   assert.doesNotMatch(unavailable, /name="allocation\./);
+  const outOfStock = renderToStaticMarkup(createElement(CheckoutQuote, {
+    ...props, allocationLocations: [{ id: "br", label: "Brazil", available: 0 }],
+  }));
+  assert.match(outOfStock, /country pools are out of stock/);
+  assert.doesNotMatch(outOfStock, /name="allocation\./);
   assert.equal(fetchMock.mock.callCount(), 1);
 });
 

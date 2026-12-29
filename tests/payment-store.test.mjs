@@ -6,7 +6,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 const loadModule = createRequire(import.meta.url);
-const { createPaymentWithAttempt, transitionInvoiceAttempt, recordVerifiedPaymentIpn, findCustomerPayment, listCustomerSandboxOrderPayments } =
+const { createPaymentWithAttempt, transitionInvoiceAttempt, recordVerifiedPaymentIpn, findCustomerPayment, listCustomerOrderPayments } =
   loadModule("../app/lib/payments/payment-store.server.ts");
 const customer = { id: randomUUID(), role: "CUSTOMER" };
 const input = { environment: "SANDBOX", purpose: "WALLET_DEPOSIT", expectedAmountCents: 2240, idempotencyKey: randomUUID() };
@@ -57,14 +57,14 @@ test("customer reads bind both the owner and environment", async () => {
 test("sandbox history selects owned order payments and their latest invoice only", async (t) => {
   const findMany = t.mock.fn(async () => []);
   const database = { payment: { findMany } };
-  await assert.rejects(listCustomerSandboxOrderPayments(database, { ...customer, role: "ADMIN" }), { code: "forbidden" });
+  await assert.rejects(listCustomerOrderPayments(database, { ...customer, role: "ADMIN" }, "SANDBOX"), { code: "forbidden" });
   assert.equal(findMany.mock.callCount(), 0);
 
-  await listCustomerSandboxOrderPayments(database, customer);
+  await listCustomerOrderPayments(database, customer, "SANDBOX");
   const [query] = findMany.mock.calls[0].arguments;
   assert.deepEqual(query.where, {
     customerId: customer.id, customer: { role: "CUSTOMER" }, environment: "SANDBOX", purpose: "ORDER_PAYMENT",
-    order: { customerId: customer.id, paymentEnvironment: "SANDBOX" },
+    order: { customerId: customer.id, mode: "PAYABLE", paymentEnvironment: "SANDBOX" },
   });
   assert.deepEqual(query.select.order, { select: { reference: true, status: true } });
   assert.deepEqual(query.select.attempts, {
@@ -81,7 +81,7 @@ test("sandbox history selects owned order payments and their latest invoice only
 test("sandbox history renders persisted fields and only links to eligible invoices", (t) => {
   const { PaymentTable } = loadModule("../app/components/dashboard/payment-table.tsx");
   const settings = {
-    UNIPROXY_SANDBOX_CHECKOUT_ENABLED: "true", NOWPAYMENTS_ENABLED: "true", NOWPAYMENTS_ENVIRONMENT: "sandbox",
+    UNIPROXY_CUSTOMER_MODE: "testing", UNIPROXY_SANDBOX_CHECKOUT_ENABLED: "true", NOWPAYMENTS_ENABLED: "true", NOWPAYMENTS_ENVIRONMENT: "sandbox",
     NOWPAYMENTS_SANDBOX_API_KEY: "mock-key", NOWPAYMENTS_REQUEST_TIMEOUT_MS: "1000",
     NOWPAYMENTS_SANDBOX_IPN_SECRET: "mock-ipn-secret",
     NOWPAYMENTS_SANDBOX_IPN_CALLBACK_URL: "https://sandbox.example.test/api/payments/nowpayments/sandbox/ipn",
@@ -103,7 +103,7 @@ test("sandbox history renders persisted fields and only links to eligible invoic
     id: randomUUID(), order: { reference: "UP-EXAMPLE", status: "AWAITING_PAYMENT" }, status: "PENDING",
     expectedAmountCents: 2240, currency: "USD", createdAt: new Date("2026-12-05T09:30:00.000Z"), attempts: [attempt],
   };
-  const render = (overrides = {}) => renderToStaticMarkup(createElement(PaymentTable, { payments: [{ ...payment, ...overrides }] }));
+  const render = (overrides = {}, sandbox = true) => renderToStaticMarkup(createElement(PaymentTable, { payments: [{ ...payment, ...overrides }], sandbox }));
   const active = render();
   assert.match(active, /aria-label="Payment history"/);
   assert.match(active, /<small>Sandbox<\/small>/);
@@ -113,6 +113,7 @@ test("sandbox history renders persisted fields and only links to eligible invoic
   assert.match(active, />Created<\/td>/);
   assert.match(active, /<time dateTime="2026-12-05T09:30:00.000Z">/i);
   assert.ok(active.includes(`href="${attempt.invoiceUrl}"`));
+  assert.doesNotMatch(render({}, false), /Sandbox|Resume sandbox payment|https:\/\//);
 
   for (const overrides of [
     { status: "SUCCEEDED" }, { status: "REVIEW_REQUIRED" }, { order: { ...payment.order, status: "PAID" } },

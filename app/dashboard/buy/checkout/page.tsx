@@ -9,13 +9,14 @@ import { ButtonLink } from "../../../components/ui";
 import { getCheckoutContext } from "../../../lib/catalog/checkout-context.server";
 import { getCheckoutCatalog, getStorefrontDatacenterLocations } from "../../../lib/catalog/catalog-source.server";
 import { toCheckoutQuery, type CheckoutParameters } from "../../../lib/catalog/checkout-link";
+import { isCustomerTesting } from "../../../lib/customer-mode.server";
 import { checkDatacenterAvailability } from "../../../lib/orders/datacenter-availability.actions";
 import { createTestOrder } from "../../../lib/orders/actions";
 import { startSandboxCheckout } from "../../../lib/orders/sandbox-checkout.actions";
 import { isSandboxCheckoutEnabled } from "../../../lib/orders/sandbox-checkout.server";
 import { isNowPaymentsSandboxConfigured } from "../../../lib/payments/nowpayments.server";
 
-export const metadata: Metadata = { title: "Checkout Preview" };
+export const metadata: Metadata = { title: "Checkout" };
 
 type CheckoutProps = { searchParams: Promise<CheckoutParameters> };
 
@@ -27,7 +28,7 @@ async function DashboardCheckoutSelection({ searchParams, customerId }: Checkout
   if (!catalog.catalog) {
     return (
       <section className="surface">
-        <DashboardEmptyState title="Live catalog unavailable" action={{ href: buy, label: "Back to plans" }}>
+        <DashboardEmptyState title="Pricing unavailable" action={{ href: buy, label: "Back to plans" }}>
           Current prices are unavailable. Please check back shortly.
         </DashboardEmptyState>
       </section>
@@ -40,7 +41,7 @@ async function DashboardCheckoutSelection({ searchParams, customerId }: Checkout
       <section className="surface">
         <DashboardEmptyState title={query.size ? "This selection is unavailable" : "Choose a package first"}
           action={{ href: buy, label: "Browse plans" }}>
-          Choose a current Datacenter or IPv6 package to preview its estimated price.
+          Choose a current Datacenter or IPv6 package to see its estimated price.
         </DashboardEmptyState>
       </section>
     );
@@ -53,20 +54,18 @@ async function DashboardCheckoutSelection({ searchParams, customerId }: Checkout
   const stockCapacity = stock?.locations.reduce((sum, location) => sum + (location.available ?? 0), 0) ?? 0;
   const hasDatacenterStock = context.id !== "datacenter" || (stock?.available === true
     && stockCapacity >= Number(context.selection.offer.choices.ips));
-  const canCreate = customerId !== null && catalog.source === "temporary" && hasDatacenterStock;
-  const cannotCreateForStock = customerId !== null && catalog.source === "temporary"
-    && context.id === "datacenter" && !hasDatacenterStock;
+  const canCreate = isCustomerTesting() && customerId !== null && catalog.source === "temporary" && hasDatacenterStock;
   const sandboxCustomerId = (context.id === "ipv6" || context.id === "datacenter") && catalog.source === "catproxies" && catalog.freshness === "fresh"
     && isSandboxCheckoutEnabled() && isNowPaymentsSandboxConfigured() ? customerId : null;
   const canPayInSandbox = sandboxCustomerId !== null && hasDatacenterStock && !context.quoteNeedsConfirmation;
   const description = sandboxCustomerId
     ? "Sandbox checkout. Use test funds only. Fulfillment is simulated."
-    : catalog.source === "catproxies"
-      ? "Review your selected plan and estimated total."
-      : "Test orders save your selection without payment or delivery.";
+    : canCreate
+      ? "Test orders save your selection without payment or delivery."
+      : "Review your selected plan and estimated total.";
   const quote = (
     <CheckoutQuote context={context} forOrder={canCreate} forSandbox={canPayInSandbox}
-      allocationLocations={stock?.locations}
+      allocationLocations={stock?.available ? stock.locations : null}
       availabilityAction={catalog.source === "catproxies" && !context.quoteNeedsConfirmation ? checkDatacenterAvailability : undefined}
       availabilityIdempotencyKey={!canPayInSandbox && catalog.source === "catproxies" && context.id === "datacenter" && !context.quoteNeedsConfirmation ? randomUUID() : undefined}
       reconfirmHref={`${buy}/checkout?${selection}`}
@@ -75,13 +74,9 @@ async function DashboardCheckoutSelection({ searchParams, customerId }: Checkout
         ? <SandboxPaymentSubmit />
         : canCreate
           ? <TestOrderSubmit />
-          : cannotCreateForStock
-            ? <p className="checkout-account-link" role="status">Country availability could not be confirmed for this package. Try a smaller package or check back shortly.</p>
-            : sandboxCustomerId && !hasDatacenterStock
-              ? <p className="checkout-account-link" role="status">Country availability could not be confirmed for this package. Try a smaller package or check back shortly.</p>
-              : catalog.source === "catproxies"
-                ? <p className="checkout-account-link" role="status">Payments are currently unavailable.</p>
-                : null}
+          : catalog.source === "catproxies" && !sandboxCustomerId
+            ? <p className="checkout-account-link" role="status">Payments are currently unavailable.</p>
+            : null}
       <ButtonLink href={`${buy}?${selection}#${context.id}`} variant="secondary">Change selection</ButtonLink>
     </CheckoutQuote>
   );
@@ -106,7 +101,7 @@ async function DashboardCheckoutSelection({ searchParams, customerId }: Checkout
 export default function DashboardCheckoutPage({ searchParams }: CheckoutProps) {
   return (
     <>
-      <DashboardHeading title="Checkout preview" description="Review your selected plan, options and estimated total." />
+      <DashboardHeading title="Checkout" description="Review your selected plan, options and estimated total." />
       <DashboardContent render={(user) => <DashboardCheckoutSelection searchParams={searchParams}
         customerId={user.role === "CUSTOMER" ? user.id : null} />} />
     </>

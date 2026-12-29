@@ -3,14 +3,14 @@ import { randomUUID } from "node:crypto";
 import { unstable_rethrow } from "next/navigation";
 import { Suspense } from "react";
 import { CheckoutQuote } from "../../components/catalog/checkout-quote";
-import { ButtonLink, Icon, IconTile, PageLink } from "../../components/ui";
+import { ButtonLink, IconTile, PageLink } from "../../components/ui";
 import { readRequestUser } from "../../lib/auth/authorization.server";
 import { getCheckoutContext } from "../../lib/catalog/checkout-context.server";
 import { getCheckoutCatalog, getStorefrontDatacenterLocations } from "../../lib/catalog/catalog-source.server";
 import { accountHref, editSelectionHref, toCheckoutQuery, type CheckoutParameters } from "../../lib/catalog/checkout-link";
 import { checkDatacenterAvailability } from "../../lib/orders/datacenter-availability.actions";
 
-export const metadata: Metadata = { title: "Checkout Preview | UniProxy", robots: { index: false, follow: false } };
+export const metadata: Metadata = { title: "Order estimate | UniProxy", robots: { index: false, follow: false } };
 
 type CheckoutProps = { searchParams: Promise<CheckoutParameters> };
 
@@ -19,7 +19,7 @@ function CheckoutState({ empty, message }: { empty: boolean; message?: string })
     <div className="surface config-unavailable">
       <IconTile icon="cart" />
       <h2>{empty ? "Choose a package first" : "This selection is unavailable"}</h2>
-      <p>{message ?? (empty ? "Select a Datacenter or IPv6 plan to open a checkout preview." : "Choose a current Datacenter or IPv6 package to get a new estimate.")}</p>
+      <p>{message ?? (empty ? "Select a Datacenter or IPv6 plan to get a price estimate." : "Choose a current Datacenter or IPv6 package to get a new estimate.")}</p>
       <ButtonLink href="/pricing">View pricing</ButtonLink>
     </div>
   );
@@ -60,7 +60,7 @@ async function CheckoutSelection({ searchParams }: CheckoutProps) {
 
   return (
     <CheckoutQuote context={context} description="Review your estimate before continuing to checkout."
-      allocationLocations={stock?.locations}
+      allocationLocations={stock?.available ? stock.locations : null}
       availabilityAction={id === "datacenter" && !context.quoteNeedsConfirmation ? checkDatacenterAvailability : undefined}
       availabilityIdempotencyKey={id === "datacenter" && !context.quoteNeedsConfirmation ? randomUUID() : undefined}
       reconfirmHref={`/checkout-preview?${context.query}`}>
@@ -77,8 +77,7 @@ export default function CheckoutPreview({ searchParams }: CheckoutProps) {
     <main id="main" className="catalog-page checkout-page">
       <div className="shell pricing-shell">
         <div className="catalog-title">
-          <span className="eyebrow"><Icon name="cart" /> Order preview</span>
-          <h1>Checkout preview</h1>
+          <h1>Order estimate</h1>
           <p>Review your proxy package, selected options and estimated total.</p>
         </div>
         <Suspense fallback={<div className="surface config-unavailable" role="status" aria-busy="true">Loading your selection…</div>}>

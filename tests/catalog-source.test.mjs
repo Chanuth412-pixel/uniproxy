@@ -5,27 +5,38 @@ import test from "node:test";
 const loadModule = createRequire(import.meta.url);
 const sourcePath = loadModule.resolve("../app/lib/catalog/catalog-source.server.ts");
 
-function configureSource(context, value) {
+function configureSource(context, value, mode = "testing") {
   const previous = process.env.UNIPROXY_CATALOG_SOURCE;
   const previousMarkup = process.env.PROXY_MARKUP_PERCENT;
+  const previousMode = process.env.UNIPROXY_CUSTOMER_MODE;
   if (value === undefined) delete process.env.UNIPROXY_CATALOG_SOURCE;
   else process.env.UNIPROXY_CATALOG_SOURCE = value;
   delete process.env.PROXY_MARKUP_PERCENT;
+  process.env.UNIPROXY_CUSTOMER_MODE = mode;
   context.after(() => {
     if (previous === undefined) delete process.env.UNIPROXY_CATALOG_SOURCE;
     else process.env.UNIPROXY_CATALOG_SOURCE = previous;
     if (previousMarkup === undefined) delete process.env.PROXY_MARKUP_PERCENT;
     else process.env.PROXY_MARKUP_PERCENT = previousMarkup;
+    if (previousMode === undefined) delete process.env.UNIPROXY_CUSTOMER_MODE;
+    else process.env.UNIPROXY_CUSTOMER_MODE = previousMode;
   });
   delete loadModule.cache[sourcePath];
   context.after(() => { delete loadModule.cache[sourcePath]; });
   return loadModule(sourcePath);
 }
 
-test("defaults catalog source to temporary and selects live mode explicitly", (context) => {
+test("testing mode can use either catalog", (context) => {
   const { readCatalogSource } = configureSource(context, undefined);
   assert.equal(readCatalogSource(), "temporary");
   process.env.UNIPROXY_CATALOG_SOURCE = "catproxies";
+  assert.equal(readCatalogSource(), "catproxies");
+});
+
+test("normal customer mode uses the supplier catalog even with old preview settings", (context) => {
+  const { readCatalogSource } = configureSource(context, "temporary", "preview");
+  assert.equal(readCatalogSource(), "catproxies");
+  delete process.env.UNIPROXY_CUSTOMER_MODE;
   assert.equal(readCatalogSource(), "catproxies");
 });
 

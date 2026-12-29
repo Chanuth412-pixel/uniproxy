@@ -1,20 +1,20 @@
 import Link from "next/link";
-import type { listCustomerProxyPlans } from "../../lib/fulfillment/dashboard.server";
+import type { listSandboxProxyPlans } from "../../lib/fulfillment/dashboard.server";
 
-type Plans = Awaited<ReturnType<typeof listCustomerProxyPlans>>;
+type Plans = Awaited<ReturnType<typeof listSandboxProxyPlans>>;
 export const fulfillmentLabels = {
   QUEUED: "Queued",
   COMPLETED: "Simulation complete",
   REVIEW_REQUIRED: "Needs review",
 } as const;
 
-export function CredentialDownload({ orderId, expiresAt }: { orderId: string; expiresAt: Date | undefined }) {
+export function SandboxCredentialDownload({ orderId, expiresAt }: { orderId: string; expiresAt: Date | undefined }) {
   if (!expiresAt) return null;
   if (expiresAt <= new Date()) return <span>Credentials expired</span>;
   return <a className="dash-order-link" href={`/api/proxies/${orderId}/credentials`}>Download sandbox credentials</a>;
 }
 
-export function ProxyPlanTable({ plans, showAllowance = false }: { plans: Plans; showAllowance?: boolean }) {
+export function SandboxProxyPlanTable({ plans, showAllowance = false }: { plans: Plans; showAllowance?: boolean }) {
   return (
     <div className="dash-order-table-wrap" role="region" aria-label="Sandbox proxy plans" tabIndex={0}>
       <table className="dash-order-table">
@@ -26,7 +26,7 @@ export function ProxyPlanTable({ plans, showAllowance = false }: { plans: Plans;
             <td>{order.packageName}</td><td>{fulfillmentLabels[status]}</td>
             <td>{showAllowance ? (order.bandwidthGb ? `${order.bandwidthGb.toLocaleString("en-US")} GB` : "Unlimited")
               : payment.deliverySuspendedAt ? "Delivery suspended"
-              : proxyCredential ? <CredentialDownload orderId={orderId} expiresAt={proxyCredential.expiresAt} /> : "Unavailable"}</td>
+              : proxyCredential ? <SandboxCredentialDownload orderId={orderId} expiresAt={proxyCredential.expiresAt} /> : "Unavailable"}</td>
           </tr>
         ))}</tbody>
       </table>

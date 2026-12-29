@@ -5,11 +5,13 @@ import { redirect, unstable_rethrow } from "next/navigation";
 import { requireUser } from "../auth/authorization.server";
 import { pricingCatalog } from "../catalog/catalog.server";
 import { readCatalogSource } from "../catalog/catalog-source.server";
+import { isCustomerTesting } from "../customer-mode.server";
 import { getDatabase } from "../db.server";
 import { readOrderRequest, validateOrderRequest } from "./order-request";
 import { findOrderSubmission, saveTestOrder } from "./order-store";
 
 export async function createTestOrder(checkoutCustomerId: string, _state: { error: string }, form: FormData): Promise<{ error: string }> {
+  if (!isCustomerTesting()) return { error: "Order submission is unavailable." };
   const user = await requireUser("/dashboard");
   if (user.role !== "CUSTOMER") return { error: "Only customer accounts can create test orders." };
   if (user.id !== checkoutCustomerId) return { error: "Your account changed. Reopen the checkout preview to place a test order." };

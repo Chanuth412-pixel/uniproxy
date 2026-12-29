@@ -15,7 +15,7 @@ export function CheckoutQuote({ context, description, children, forOrder = false
   children: ReactNode;
   forOrder?: boolean;
   forSandbox?: boolean;
-  allocationLocations?: readonly Location[];
+  allocationLocations?: readonly Location[] | null;
   reconfirmHref?: string;
   availabilityAction?: (
     previousState: DatacenterAvailabilityState,

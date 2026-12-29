@@ -8,14 +8,15 @@ import {
 } from "../components/dashboard/dashboard-page";
 import { dashboardLinks } from "../components/dashboard/navigation";
 import { OrderTable } from "../components/dashboard/orders";
-import { ProxyPlanTable } from "../components/dashboard/proxy-plans";
+import { SandboxProxyPlanTable } from "../components/dashboard/proxy-plans";
 import { ButtonLink } from "../components/ui";
 import { getDatabase } from "../lib/db.server";
+import { isCustomerTesting } from "../lib/customer-mode.server";
 import {
   listCustomerOrders,
   summarizeCustomerOrders,
 } from "../lib/orders/order-store";
-import { listCustomerProxyPlans } from "../lib/fulfillment/dashboard.server";
+import { countReadySandboxPlans, listSandboxProxyPlans } from "../lib/fulfillment/dashboard.server";
 
 export const metadata: Metadata = {
   title: dashboardLinks.overview.label,
@@ -29,47 +30,30 @@ function ordersNote({ total, test }: { total: number; test: number }) {
 
 async function Overview({ user }: { user: DashboardUser }) {
   const database = getDatabase();
+  const testing = isCustomerTesting();
 
   const [summary, orders, plans, readyPlans] = await Promise.all([
     summarizeCustomerOrders(database, user.id),
     listCustomerOrders(database, user.id, 5),
-    listCustomerProxyPlans(database, user, 3),
-    user.role === "CUSTOMER"
-      ? database.orderFulfillment.count({
-          where: {
-            executionMode: "SIMULATED",
-            status: "COMPLETED",
-            order: {
-              customerId: user.id,
-              customer: { role: "CUSTOMER" },
-              status: "PAID",
-            },
-            payment: {
-              is: { deliverySuspendedAt: null },
-            },
-            proxyCredential: {
-              is: { expiresAt: { gt: new Date() } },
-            },
-          },
-        })
-      : Promise.resolve(0),
+    listSandboxProxyPlans(database, user, 3),
+    countReadySandboxPlans(database, user),
   ]);
 
   return (
     <>
       <dl className="dash-stats">
-        <div>
+        {testing && <div>
           <dt>Ready sandbox plans</dt>
           <dd>{readyPlans}</dd>
           <dd className="dash-stat-note">
             {readyPlans ? "Simulated fulfillment" : "None ready yet"}
           </dd>
-        </div>
+        </div>}
 
         <div>
           <dt>Orders</dt>
           <dd>{summary.total}</dd>
-          <dd className="dash-stat-note">{ordersNote(summary)}</dd>
+          {testing && <dd className="dash-stat-note">{ordersNote(summary)}</dd>}
         </div>
 
         <div>
@@ -105,7 +89,7 @@ async function Overview({ user }: { user: DashboardUser }) {
           </dl>
 
           <p className="dash-note">
-            Find available sandbox credentials under{" "}
+            Download your proxy credentials from{" "}
             <Link href={dashboardLinks.proxies.href}>My proxies</Link>.
           </p>
         </section>
@@ -148,7 +132,7 @@ async function Overview({ user }: { user: DashboardUser }) {
         </div>
 
         {plans.length ? (
-          <ProxyPlanTable plans={plans} />
+          <SandboxProxyPlanTable plans={plans} />
         ) : (
           <DashboardEmptyState
             title="No plans yet"

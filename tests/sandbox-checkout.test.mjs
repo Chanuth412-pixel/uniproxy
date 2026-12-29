@@ -25,7 +25,7 @@ const datacenterSelection = "product=datacenter&plan=datacenter&offer=30.1000.10
 function setup(t, expectedAmountCents = 2240) {
   for (const [key, value] of Object.entries({
     [flag]: "true", NOWPAYMENTS_ENABLED: "true", NOWPAYMENTS_ENVIRONMENT: "sandbox",
-    NOWPAYMENTS_SANDBOX_API_KEY: "mock-key", NOWPAYMENTS_REQUEST_TIMEOUT_MS: "1000",
+    UNIPROXY_CUSTOMER_MODE: "testing", NOWPAYMENTS_SANDBOX_API_KEY: "mock-key", NOWPAYMENTS_REQUEST_TIMEOUT_MS: "1000",
     NOWPAYMENTS_SANDBOX_IPN_SECRET: "mock-ipn-secret", NOWPAYMENTS_SANDBOX_IPN_CALLBACK_URL: callbackUrl,
   })) {
     const previous = process.env[key];
@@ -41,7 +41,7 @@ function setup(t, expectedAmountCents = 2240) {
   const orderId = randomUUID();
   const payment = { id: randomUUID(), customerId: customer.id, expectedAmountCents, status: "PENDING" };
   const attempt = {
-    id: randomUUID(), environment: "SANDBOX", creationStatus: "PREPARED", reference: "UPA-MOCK",
+    id: randomUUID(), environment: "SANDBOX", creationStatus: "PREPARED", reference: "UPA-MOCK", providerPayments: [],
     requestSnapshot: { priceAmountCents: expectedAmountCents, price_currency: "usd", order_id: "UPA-MOCK" },
   };
   const form = new FormData();
@@ -99,6 +99,8 @@ function setup(t, expectedAmountCents = 2240) {
     assert.equal(request.method, "POST");
     assert.deepEqual(JSON.parse(request.body), {
       price_amount: expectedAmountCents / 100, price_currency: "usd", order_id: "UPA-MOCK", ipn_callback_url: callbackUrl,
+      success_url: new URL("/dashboard/payments", callbackUrl).href,
+      cancel_url: new URL("/dashboard/payments", callbackUrl).href,
     });
     if (state.failProvider) throw new Error("network failure");
     return Response.json({
@@ -110,12 +112,18 @@ function setup(t, expectedAmountCents = 2240) {
     submit: () => createSandboxCheckout(form, dependencies) };
 }
 
-test("requires an explicit flag, a customer session and sandbox payment configuration", async (t) => {
+test("requires testing mode, an explicit flag, a customer session and sandbox payment configuration", async (t) => {
   const { state, customer, dependencies, submit, fetch } = setup(t);
   delete process.env[flag];
   assert.equal((await submit()).status, "disabled");
   assert.equal(dependencies.readRequestUser.mock.callCount(), 0);
   process.env[flag] = "true";
+  for (const mode of ["", "preview", "live"]) {
+    process.env.UNIPROXY_CUSTOMER_MODE = mode;
+    assert.equal((await submit()).status, "disabled");
+  }
+  assert.equal(dependencies.readRequestUser.mock.callCount(), 0);
+  process.env.UNIPROXY_CUSTOMER_MODE = "testing";
   state.customer = null;
   assert.equal((await submit()).status, "forbidden");
   state.customer = { ...customer, role: "ADMIN" };

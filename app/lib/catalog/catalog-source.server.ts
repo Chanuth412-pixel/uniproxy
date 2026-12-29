@@ -5,8 +5,10 @@ import { getHomepageProducts, getPricingProducts, pricingCatalog } from "./catal
 import type { CatalogSource, Location } from "./types";
 import { getSupplierCatalogForBrowsing, getSupplierCatalogForCheckout } from "../supplier/catalog-provider.server";
 import { getDatacenterCountryStock } from "../supplier/datacenter-stock.server";
+import { isCustomerTesting } from "../customer-mode.server";
 
 export function readCatalogSource(): CatalogSource {
+  if (!isCustomerTesting()) return "catproxies";
   const source = process.env.UNIPROXY_CATALOG_SOURCE?.trim() || "temporary";
   if (source !== "temporary" && source !== "catproxies") {
     throw new Error("UNIPROXY_CATALOG_SOURCE must be either temporary or catproxies.");

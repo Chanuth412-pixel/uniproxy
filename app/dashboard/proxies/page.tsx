@@ -1,18 +1,18 @@
 import type { Metadata } from "next";
 import { DashboardContent, DashboardEmptyState, DashboardHeading, type DashboardUser } from "../../components/dashboard/dashboard-page";
 import { dashboardLinks } from "../../components/dashboard/navigation";
-import { ProxyPlanTable } from "../../components/dashboard/proxy-plans";
+import { SandboxProxyPlanTable } from "../../components/dashboard/proxy-plans";
 import { getDatabase } from "../../lib/db.server";
-import { listCustomerProxyPlans } from "../../lib/fulfillment/dashboard.server";
+import { listSandboxProxyPlans } from "../../lib/fulfillment/dashboard.server";
 
 export const metadata: Metadata = { title: dashboardLinks.proxies.label };
 
 async function CustomerPlans({ user }: { user: DashboardUser }) {
-  const plans = await listCustomerProxyPlans(getDatabase(), user);
+  const plans = await listSandboxProxyPlans(getDatabase(), user);
   return (
     <section className="surface" aria-labelledby="proxy-plans">
       <h2 className="dash-record-heading" id="proxy-plans">Proxy plans</h2>
-      {plans.length ? <ProxyPlanTable plans={plans} /> : (
+      {plans.length ? <SandboxProxyPlanTable plans={plans} /> : (
         <DashboardEmptyState title="No proxy plans yet" heading="h3"
           action={{ href: dashboardLinks.buy.href, label: "Browse plans" }}>
           Your proxy plans will appear here after payment.

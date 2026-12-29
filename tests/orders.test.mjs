@@ -184,7 +184,7 @@ test("keeps the markup default out of the client pricing module", () => {
 test("customer order reads report a generic error for database failures", async () => {
   const fail = async () => { throw new Error("database error with private query details"); };
   const database = { order: { findFirst: fail, findMany: fail } };
-  const error = { message: "Orders are temporarily unavailable. Try again shortly." };
+  const error = { message: "Orders are currently unavailable. Try again shortly." };
 
   await assert.rejects(listCustomerOrders(database, key, 3), error);
   await assert.rejects(listCustomerOrderPage(database, key, {}), error);

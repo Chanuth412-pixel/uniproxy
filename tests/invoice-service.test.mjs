@@ -18,6 +18,7 @@ function setup(t, handler) {
     NOWPAYMENTS_ENVIRONMENT: "sandbox",
     NOWPAYMENTS_SANDBOX_API_KEY: "mock-key",
     NOWPAYMENTS_PRODUCTION_API_KEY: "mock-production-key",
+    UNIPROXY_CUSTOMER_MODE: "testing",
     NOWPAYMENTS_SANDBOX_IPN_SECRET: "mock-ipn-secret",
     NOWPAYMENTS_PRODUCTION_IPN_SECRET: "mock-production-ipn-secret",
     NOWPAYMENTS_REQUEST_TIMEOUT_MS: "1000",
@@ -53,6 +54,7 @@ function setup(t, handler) {
     creationStatus: "PREPARED",
     providerInvoiceId: null,
     invoiceUrl: null,
+    providerPayments: [],
 
     requestSnapshot: {
       priceAmountCents: 2240,
@@ -149,6 +151,8 @@ test("creates an invoice once and reuses it", async (t) => {
     assert.equal(body.price_amount, 22.4);
     assert.equal(body.order_id, "UPA-TEST");
     assert.equal(body.ipn_callback_url, callbackUrl);
+    assert.equal(body.success_url, "https://sandbox.example.test/dashboard/payments");
+    assert.equal(body.cancel_url, body.success_url);
 
     return invoiceResponse();
   });
@@ -168,6 +172,10 @@ test("creates an invoice once and reuses it", async (t) => {
 
   assert.equal(first.status, "created");
   assert.deepEqual(first, second);
+  assert.equal(ctx.calls(), 1);
+
+  ctx.attempt.providerPayments = [{ id: "reconciled-payment" }];
+  assert.deepEqual(await createPaymentInvoice(ctx.database, ctx.customer, ctx.attempt.id), { status: "not_payable" });
   assert.equal(ctx.calls(), 1);
 });
 

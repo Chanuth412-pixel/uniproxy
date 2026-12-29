@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { createServer } from "node:http";
@@ -33,6 +33,13 @@ function close(server) {
   return new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
 }
 
+async function sparePort() {
+  const socket = createSocket();
+  const port = await listen(socket);
+  await close(socket);
+  return port;
+}
+
 async function mockProvider() {
   let invoice;
   let invoiceRequests = 0;
@@ -60,7 +67,9 @@ async function mockProvider() {
       } else if (url.pathname === "/api/v1/user/packages/datacenterp-countries") {
         assert.equal(request.method, "GET");
         assert.equal(request.headers.authorization, `Bearer ${supplierApiKey}`);
-        body = { type: "response", message: "fixture", payload: [{ code: "US", name: "United States", available: 100 }] };
+        body = { type: "response", message: "fixture", payload: [
+          { code: "US", name: "United States", available: 100 }, { code: "CA", name: "Canada", available: 0 },
+        ] };
       } else if (url.pathname === "/v1/invoice") {
         assert.equal(request.method, "POST");
         assert.equal(request.headers["x-api-key"], invoiceApiKey);
@@ -72,6 +81,8 @@ async function mockProvider() {
         assert.equal(invoice.price_currency, "usd");
         assert.match(invoice.order_id, /^UPA-[A-F0-9]{32}$/);
         assert.equal(invoice.ipn_callback_url, "https://preview.example.test/api/payments/nowpayments/sandbox/ipn");
+        assert.equal(invoice.success_url, "https://preview.example.test/dashboard/payments");
+        assert.equal(invoice.cancel_url, invoice.success_url);
         code = 201;
         body = { id: "fixture-invoice", invoice_url: invoiceUrl, price_amount: 22.40, price_currency: "usd", pay_currency: null };
       } else if (url.pathname === "/v1/payment/fixture-payment") {
@@ -94,8 +105,10 @@ async function mockProvider() {
   };
 }
 
-function launch(args, environment) {
-  const child = spawn(process.execPath, args, { env: environment, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+function launch(args, environment, executable = process.execPath, input) {
+  const child = spawn(executable, args, { env: environment, windowsHide: true,
+    stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"] });
+  if (input !== undefined) child.stdin.end(input);
   let output = "";
   for (const stream of [child.stdout, child.stderr]) stream.on("data", (data) => { output = (output + data).slice(-4000); });
   const finished = new Promise((resolve, reject) => {
@@ -103,6 +116,13 @@ function launch(args, environment) {
     child.once("close", resolve);
   });
   return { child, finished, output: () => output };
+}
+
+async function verifyPreviewGate(origin, signal) {
+  const response = await fetch(origin, { signal });
+  await response.body?.cancel();
+  assert.equal(response.status, 401);
+  assert.match(response.headers.get("www-authenticate") ?? "", /^Basic/);
 }
 
 async function run(args, environment) {
@@ -143,7 +163,7 @@ async function enterAccount(page, origin, { email, password, register = false, c
   await page.getByRole("button", { name: register ? "Create account" : "Log in", exact: true }).click();
 }
 
-test("browser checkout settles a mock invoice, delivers credentials and suspends delivery on refund", { timeout: 120_000 }, async (t) => {
+test("browser isolates customer records and verifies sandbox settlement, delivery and refund", { timeout: 180_000 }, async (t) => {
   const source = new URL(process.env.ORDER_TEST_DATABASE_URL ?? "http://invalid.test");
   assert.ok(["postgresql:", "postgres:"].includes(source.protocol), "Set ORDER_TEST_DATABASE_URL to the isolated order test database");
   assert.equal(source.hostname, "127.0.0.1");
@@ -155,6 +175,8 @@ test("browser checkout settles a mock invoice, delivers credentials and suspends
   const control = client(source);
   let database;
   let app;
+  let liveApp;
+  let edge;
   let browser;
   let fixtures;
   let created = false;
@@ -165,7 +187,7 @@ test("browser checkout settles a mock invoice, delivers credentials and suspends
     const environment = {
       ...process.env, NODE_ENV: "production", NEXT_TELEMETRY_DISABLED: "1", NODE_OPTIONS: "",
       DATABASE_URL: target.toString(), UNIPROXY_BROWSER_PROVIDER_ORIGIN: fixtures.origin,
-      UNIPROXY_CATALOG_SOURCE: "catproxies", CATPROXIES_SELLING_PRICE_POLICY: "listed-price-provisional",
+      UNIPROXY_CUSTOMER_MODE: "testing", UNIPROXY_CATALOG_SOURCE: "catproxies", CATPROXIES_SELLING_PRICE_POLICY: "listed-price-provisional",
       CATPROXIES_API_KEY: supplierApiKey, PROXY_MARKUP_PERCENT: "12",
       UNIPROXY_SANDBOX_CHECKOUT_ENABLED: "true", NOWPAYMENTS_ENABLED: "true", NOWPAYMENTS_ENVIRONMENT: "sandbox",
       NOWPAYMENTS_SANDBOX_API_KEY: invoiceApiKey, NOWPAYMENTS_SANDBOX_IPN_SECRET: callbackSecret,
@@ -175,27 +197,60 @@ test("browser checkout settles a mock invoice, delivers credentials and suspends
     };
     await run(["node_modules/prisma/build/index.js", "migrate", "deploy"], environment);
     database = client(target);
-    const socket = createSocket();
-    const port = await listen(socket);
-    await close(socket);
+    const port = await sparePort();
     const origin = `http://127.0.0.1:${port}`;
     const preload = ["--import", "./tests/fixtures/browser-provider-fetch.mjs"];
     const tsx = ["node_modules/tsx/dist/cli.mjs", "--tsconfig", "tests/tsconfig.orders.json"];
     const workerEnvironment = { ...environment, NODE_OPTIONS: "--import=./tests/fixtures/browser-provider-fetch.mjs" };
     app = launch([...preload, "node_modules/next/dist/bin/next", "start", "--hostname", "127.0.0.1", "--port", String(port)], environment);
     await waitForApp(origin, app, t.signal);
+    let callbackOrigin = origin;
+    const caddy = process.env.UNIPROXY_TEST_CADDY;
+    if (caddy) {
+      const edgePort = await sparePort();
+      const hash = execFileSync(caddy, ["hash-password", "--plaintext", randomBytes(16).toString("hex")], { encoding: "utf8", windowsHide: true }).trim();
+      callbackOrigin = `http://127.0.0.1:${edgePort}`;
+      edge = launch(["run", "--config", "-", "--adapter", "caddyfile"], process.env, caddy, `{
+        admin off
+        persist_config off
+      }
+      ${callbackOrigin} {
+        @previewProtected {
+          not {
+            method POST
+            path /api/payments/nowpayments/sandbox/ipn
+          }
+        }
+        basic_auth @previewProtected {
+          fixture ${hash}
+        }
+        reverse_proxy 127.0.0.1:${port}
+      }
+      `);
+      for (let tries = 0; tries < 50; tries++) {
+        assert.equal(edge.child.exitCode, null, edge.output());
+        const reachable = await fetch(callbackOrigin, { signal: AbortSignal.timeout(1000) }).catch(() => null);
+        if (reachable) { await reachable.body?.cancel(); break; }
+        await delay(100, undefined, { signal: t.signal });
+      }
+      await verifyPreviewGate(callbackOrigin, t.signal);
+      await verifyPreviewGate(`${callbackOrigin}/api/payments/nowpayments/sandbox/ipn`, t.signal);
+    }
     browser = await chromium.launch({ channel: process.env.UNIPROXY_TEST_BROWSER ?? "msedge", chromiumSandbox: true });
 
     const password = `Fixture!${randomUUID()}`;
-    const email = "owner@example.test";
+    const email = "owner@example.com";
     const owner = await openContext(browser, origin);
     const page = await owner.newPage();
     await page.goto(`${origin}/proxies/datacenter`);
     await page.getByText("100 IPs currently available").waitFor();
     await page.goto(`${origin}/checkout-preview?product=datacenter&plan=datacenter&offer=30.100.100&quoted=2240`);
     await page.getByRole("spinbutton", { name: /United States/ }).fill("100");
+    assert.equal(await page.getByRole("spinbutton", { name: /Canada/ }).count(), 0);
     await page.getByRole("button", { name: "Check current availability" }).click();
     await page.getByText(/Available now/).waitFor();
+    await page.getByRole("spinbutton", { name: /United States/ }).fill("99");
+    await page.getByText(/Available now/).waitFor({ state: "hidden" });
     await enterAccount(page, origin, { email, password, register: true, checkout: true });
     await page.waitForURL("**/checkout-preview?**");
     await page.getByRole("link", { name: "Confirm current price" }).click();
@@ -210,7 +265,7 @@ test("browser checkout settles a mock invoice, delivers credentials and suspends
       const payload = fixtures.observe(status);
       const signature = createHmac("sha512", callbackSecret).update(canonicalizePaymentPayload(payload)).digest("hex");
       for (let repetition = 0; repetition < 2; repetition++) {
-        const response = await fetch(`${origin}/api/payments/nowpayments/sandbox/ipn`, {
+        const response = await fetch(`${callbackOrigin}/api/payments/nowpayments/sandbox/ipn`, {
           method: "POST", headers: { "Content-Type": "application/json", "x-nowpayments-sig": signature }, body: JSON.stringify(payload),
         });
         assert.equal(response.status, 200);
@@ -221,7 +276,7 @@ test("browser checkout settles a mock invoice, delivers credentials and suspends
 
     await page.goto(`${origin}/dashboard/payments`);
     assert.equal(await page.getByRole("link", { name: /Resume sandbox payment/ }).getAttribute("href"), invoiceUrl);
-    const unsigned = await fetch(`${origin}/api/payments/nowpayments/sandbox/ipn`, { method: "POST", body: "{}" });
+    const unsigned = await fetch(`${callbackOrigin}/api/payments/nowpayments/sandbox/ipn`, { method: "POST", body: "{}" });
     assert.equal(unsigned.status, 401);
     assert.equal(unsigned.headers.has("www-authenticate"), false);
     assert.deepEqual(await unsigned.json(), { error: "Invalid signature" });
@@ -249,6 +304,112 @@ test("browser checkout settles a mock invoice, delivers credentials and suspends
     assert.equal(bundle.proxy.host, "proxy.uniproxy.invalid");
     assert.equal(bundle.proxy.password.length, 48);
 
+    const customer = await database.user.findUniqueOrThrow({ where: { email }, select: { id: true } });
+    const orderData = {
+      customerId: customer.id, productType: "IPV6", packageId: "100", configuration: {},
+      durationDays: 30, bandwidthGb: 100, countryAllocation: {}, addOns: [],
+      catalogBasePriceCents: 2000, markupPercent: 12, sellingPriceCents: 2240,
+    };
+    const testOrder = await database.order.create({ data: {
+      ...orderData, reference: "UP-INTERNAL-ORDER", packageName: "Internal selection",
+      idempotencyKey: randomUUID(), requestFingerprint: "a".repeat(64),
+    } });
+    const liveOrder = await database.order.create({ data: {
+      ...orderData, reference: "UP-CUSTOMER-ORDER", packageName: "IPv6 traffic plan",
+      mode: "PAYABLE", status: "AWAITING_PAYMENT", paymentEnvironment: "PRODUCTION",
+      idempotencyKey: randomUUID(), requestFingerprint: "b".repeat(64),
+    } });
+    await database.payment.create({ data: {
+      reference: "UP-CUSTOMER-PAYMENT", customerId: customer.id, orderId: liveOrder.id, purpose: "ORDER_PAYMENT",
+      environment: "PRODUCTION", expectedAmountCents: 2240, idempotencyKey: randomUUID(), requestFingerprint: "c".repeat(64),
+    } });
+
+    await page.goto(`${origin}/dashboard`);
+    const readyStat = page.locator(".dash-stats > div").filter({ hasText: "Ready sandbox plans" });
+    assert.equal(await readyStat.locator("dd").first().textContent(), "1");
+    await page.goto(`${origin}/dashboard/orders`);
+    await page.getByRole("link", { name: `Order ${testOrder.reference}` }).waitFor();
+    assert.equal(await page.getByRole("link", { name: `Order ${liveOrder.reference}` }).count(), 0);
+
+    const livePort = await sparePort();
+    const liveOrigin = `http://127.0.0.1:${livePort}`;
+    liveApp = launch([...preload, "node_modules/next/dist/bin/next", "start", "--hostname", "127.0.0.1", "--port", String(livePort)], {
+      ...environment,
+      // Exercise the original RDP settings against the same database with usable sandbox credentials still on disk.
+      UNIPROXY_CUSTOMER_MODE: "preview", UNIPROXY_CATALOG_SOURCE: "temporary",
+      UNIPROXY_SANDBOX_CHECKOUT_ENABLED: "false", NOWPAYMENTS_ENABLED: "false",
+    });
+    await waitForApp(liveOrigin, liveApp, t.signal);
+    const live = await openContext(browser, liveOrigin);
+    const livePage = await live.newPage();
+    await enterAccount(livePage, liveOrigin, { email, password });
+    await livePage.waitForURL("**/dashboard");
+
+    const developmentTerms = /\b(?:sandbox|simulat(?:e[ds]?|ing|ions?)|temporary|mocks?|tests?|testing|demos?|previews?)\b/i;
+    async function verifyCustomerPage(targetPage, path, rendered) {
+      const response = await targetPage.goto(liveOrigin + path);
+      assert.ok([200, 404].includes(response.status()), path);
+      await rendered(targetPage).waitFor();
+      await targetPage.locator("details").evaluateAll((details) => details.forEach((item) => { item.open = true; }));
+      const body = await targetPage.locator("body").innerText();
+      const labels = await targetPage.locator("[aria-label], [title]").evaluateAll((elements) => elements
+        .filter((element) => element.getClientRects().length)
+        .map((element) => [element.getAttribute("aria-label"), element.getAttribute("title")].join(" ")));
+      assert.doesNotMatch([await targetPage.title(), body, ...labels].join("\n"), developmentTerms, path);
+      for (const record of [order, testOrder]) {
+        assert.ok(!body.includes(record.reference), path);
+        assert.equal(await targetPage.locator(`a[href*="${record.id}"]`).count(), 0, path);
+      }
+    }
+
+    const heading = (name) => (page) => page.getByRole("heading", { name, exact: true });
+    const text = (value) => (page) => page.getByText(value, { exact: true });
+    const currentOrder = (page) => page.getByRole("link", { name: `Order ${liveOrder.reference}` });
+    await verifyCustomerPage(livePage, "/dashboard", currentOrder);
+    const stats = livePage.locator(".dash-stats");
+    assert.deepEqual(await stats.locator("dt").allTextContents(), ["Orders", "Awaiting payment"]);
+    assert.deepEqual(await stats.locator("dd:not(.dash-stat-note)").allTextContents(), ["1", "1"]);
+    assert.equal(await livePage.getByRole("link", { name: "Usage", exact: true }).count(), 0);
+    assert.equal(await livePage.getByText("Download your proxy credentials from").count(), 1);
+
+    for (const [path, rendered] of [
+      ["/dashboard/buy", (page) => page.getByRole("tablist")],
+      ["/dashboard/buy/checkout", heading("Choose a package first")],
+      [`/dashboard/buy/checkout?${selection}&quoted=2240`, text("Payments are currently unavailable.")],
+      ["/dashboard/buy/checkout?product=datacenter&plan=datacenter&offer=30.100.100&quoted=2240",
+        (page) => page.getByRole("button", { name: "Check current availability" })],
+      ["/dashboard/proxies", heading("No proxy plans yet")],
+      ["/dashboard/usage", text("Traffic usage measurements are currently unavailable.")],
+      ["/dashboard/orders", currentOrder],
+      [`/dashboard/orders?after=${testOrder.id}`, heading("This page of orders is unavailable")],
+      [`/dashboard/orders?before=${order.id}`, heading("This page of orders is unavailable")],
+      [`/dashboard/orders/${testOrder.id}`, heading("Order unavailable")],
+      [`/dashboard/orders/${order.id}`, heading("Order unavailable")],
+      [`/dashboard/orders/${liveOrder.id}`, text(liveOrder.reference)],
+      ["/dashboard/payments", text(liveOrder.reference)],
+      ["/dashboard/settings", heading("Account details")],
+      ["/dashboard/support", heading("Email support")],
+    ]) {
+      await verifyCustomerPage(livePage, path, rendered);
+    }
+    assert.equal((await live.request.get(`${liveOrigin}/api/proxies/${order.id}/credentials`)).status(), 404);
+    assert.equal((await live.request.post(`${liveOrigin}/api/payments/nowpayments/sandbox/ipn`, { data: {} })).status(), 503);
+
+    const storefront = await openContext(browser, liveOrigin);
+    const storefrontPage = await storefront.newPage();
+    for (const [path, rendered] of [
+      ["/", (page) => page.getByRole("heading", { level: 1 })],
+      ["/pricing", (page) => page.getByRole("tablist")],
+      ["/proxies/datacenter", text("100 IPs currently available")],
+      ["/proxies/ipv6", (page) => page.getByRole("heading", { level: 1 })],
+      [`/checkout-preview?${selection}&quoted=2240`, (page) => page.getByTestId("checkout-selling-total")],
+      ["/login", (page) => page.getByRole("button", { name: "Log in", exact: true })],
+      ["/register", (page) => page.getByRole("button", { name: "Create account", exact: true })],
+      ["/forgot-password", (page) => page.getByRole("heading", { level: 1 })],
+    ]) {
+      await verifyCustomerPage(storefrontPage, path, rendered);
+    }
+
     const second = await openContext(browser, origin);
     const otherPage = await second.newPage();
     await enterAccount(otherPage, origin, { email: "other@example.test", password, register: true });
@@ -262,12 +423,16 @@ test("browser checkout settles a mock invoice, delivers credentials and suspends
     assert.equal(await otherPage.getByRole("heading", { name: "Recent fulfillment jobs" }).count(), 0);
 
     await deliverCallback("refunded");
-    await page.reload();
+    await page.goto(`${origin}/dashboard/proxies`);
     await page.getByText("Delivery suspended", { exact: true }).waitFor();
     assert.equal(await downloadLink.count(), 0);
     assert.equal((await owner.request.get(`${origin}/api/proxies/${order.id}/credentials`)).status(), 404);
     await page.goto(`${origin}/dashboard/payments`);
     await page.getByText("Refund reported", { exact: true }).waitFor();
+    await page.goto(`${origin}/dashboard/orders/${order.id}`);
+    await page.getByText("Refund reported", { exact: true }).waitFor();
+    await page.getByText("Sandbox", { exact: true }).waitFor();
+    assert.equal(await page.getByText(/CatProxies|Pricing source|Package ID/).count(), 0);
 
     const adminEmail = "admin@example.test";
     await run([...tsx, "scripts/create-admin.ts"], { ...workerEnvironment, ADMIN_EMAIL: adminEmail, ADMIN_PASSWORD: password });
@@ -287,6 +452,16 @@ test("browser checkout settles a mock invoice, delivers credentials and suspends
         await page.getByRole("button", { name: `Use ${theme} theme`, exact: true }).click();
         await page.locator(`html[data-theme="${theme}"]`).waitFor();
         for (const [path, rendered] of [
+          ["/", () => page.getByRole("heading", { level: 1 })],
+          ["/proxies/datacenter", () => page.getByText("100 IPs currently available")],
+          ["/proxies/ipv6", () => page.getByRole("heading", { level: 1 })],
+          [`/checkout-preview?${selection}&quoted=2240`, () => page.getByTestId("checkout-selling-total")],
+          ["/dashboard", () => page.getByRole("heading", { level: 1 })],
+          ["/dashboard/buy", () => page.getByRole("heading", { level: 1 })],
+          ["/dashboard/orders", () => page.getByText("Refund reported", { exact: true })],
+          ["/dashboard/proxies", () => page.getByText("Delivery suspended", { exact: true })],
+          ["/dashboard/usage", () => page.getByText("Traffic usage measurements are currently unavailable.")],
+          ["/dashboard/support", () => page.getByRole("heading", { name: "Email support" })],
           ["/dashboard/payments", () => page.getByText("Sandbox", { exact: true })],
           [`/dashboard/buy/checkout?${selection}&quoted=2240`, () => page.getByTestId("checkout-selling-total")],
           ["/pricing", () => page.getByRole("tablist")],
@@ -302,12 +477,35 @@ test("browser checkout settles a mock invoice, delivers credentials and suspends
     await adminPage.setViewportSize({ width: 390, height: 900 });
     assert.ok(await adminPage.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "Admin tables must scroll inside the page.");
 
-    assert.equal(await database.payment.count(), 1);
+    const otherSession = await openContext(browser, origin);
+    const oldSessionPage = await otherSession.newPage();
+    await enterAccount(oldSessionPage, origin, { email, password });
+    await oldSessionPage.waitForURL("**/dashboard");
+    await page.goto(`${origin}/dashboard/settings`);
+    const replacement = `Changed!${randomUUID()}`;
+    async function fillPasswordChange(currentPassword) {
+      await page.getByLabel("Current password", { exact: true }).fill(currentPassword);
+      await page.getByLabel("New password", { exact: true }).fill(replacement);
+      await page.getByLabel("Confirm new password", { exact: true }).fill(replacement);
+      await page.getByRole("button", { name: "Change password" }).click();
+    }
+    await fillPasswordChange("incorrect fixture password");
+    await page.getByText("The current password is incorrect.").waitFor();
+    await fillPasswordChange(password);
+    await page.getByText("Password changed. Your other sessions have been signed out.").waitFor();
+    await oldSessionPage.goto(`${origin}/dashboard/settings`);
+    await oldSessionPage.waitForURL("**/login?**");
+    await enterAccount(oldSessionPage, origin, { email, password });
+    await oldSessionPage.getByText("Email or password is incorrect.").waitFor();
+
+    assert.equal(await database.payment.count(), 2);
     assert.equal(await database.orderFulfillment.count(), 1);
     assert.equal(await database.proxyCredential.count(), 1);
   } finally {
     try {
       await browser?.close();
+      if (edge) { edge.child.kill(); await edge.finished; }
+      if (liveApp) { liveApp.child.kill(); await liveApp.finished; }
       if (app) { app.child.kill(); await app.finished; }
       if (fixtures) await close(fixtures.server);
       await database?.$disconnect();

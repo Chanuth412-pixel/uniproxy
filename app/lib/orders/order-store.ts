@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import type { createDatabaseClient } from "../../../prisma/client";
 import { isOrderUuid, type TestOrder } from "./order-request";
 import type { PayableOrder } from "./payable-order-request.server";
+import type { Prisma } from "../../generated/prisma/client";
+import { isCustomerTesting } from "../customer-mode.server";
 
 type Database = Pick<ReturnType<typeof createDatabaseClient>, "order">;
 type OrderSubmission = { idempotencyKey: string; requestFingerprint: string };
@@ -12,11 +14,30 @@ const orderPageSize = 20;
 
 const orderSummary = {
   id: true, reference: true, productType: true, packageName: true, createdAt: true,
-  sellingPriceCents: true, currency: true, status: true,
+  sellingPriceCents: true, currency: true, status: true, paymentEnvironment: true,
+  payment: { select: { deliverySuspendedAt: true } },
 } as const;
 
+function customerOrders(customerId: string): Prisma.OrderWhereInput {
+  if (isCustomerTesting()) {
+    return {
+      customerId,
+      OR: [
+        { mode: "TEST", status: "TEST", paymentEnvironment: null },
+        { mode: "PAYABLE", paymentEnvironment: "SANDBOX" },
+      ],
+    };
+  }
+  return {
+    customerId,
+    mode: "PAYABLE",
+    paymentEnvironment: "PRODUCTION",
+    NOT: { fulfillment: { is: { executionMode: "SIMULATED" } } },
+  };
+}
+
 function orderReadFailed(): never {
-  throw new Error("Orders are temporarily unavailable. Try again shortly.");
+  throw new Error("Orders are currently unavailable. Try again shortly.");
 }
 
 export async function findOrderSubmission(
@@ -75,7 +96,7 @@ export function savePayableOrder(database: Database, customerId: string, submiss
 
 export function listCustomerOrders(database: Database, customerId: string, limit?: number) {
   return database.order.findMany({
-    where: { customerId },
+    where: customerOrders(customerId),
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     select: orderSummary,
     take: limit,
@@ -83,12 +104,12 @@ export function listCustomerOrders(database: Database, customerId: string, limit
 }
 
 export async function summarizeCustomerOrders(database: Database, customerId: string) {
-  const groups = await database.order.groupBy({ by: ["status"], where: { customerId }, _count: { _all: true } })
+  const groups = await database.order.groupBy({ by: ["status"], where: customerOrders(customerId), _count: { _all: true } })
     .catch(orderReadFailed);
   const count = (status: (typeof groups)[number]["status"]) => groups.find((group) => group.status === status)?._count._all ?? 0;
   return {
     total: groups.reduce((sum, group) => sum + group._count._all, 0),
-    test: count("TEST"),
+    test: isCustomerTesting() ? count("TEST") : 0,
     awaitingPayment: count("AWAITING_PAYMENT"),
   };
 }
@@ -97,10 +118,11 @@ export async function listCustomerOrderPage(database: Database, customerId: stri
   if (after !== undefined && before !== undefined) return null;
 
   const cursorId = before ?? after;
+  const scope = customerOrders(customerId);
   let anchor: { id: string; createdAt: Date } | null = null;
   if (cursorId !== undefined) {
     if (!isOrderUuid(cursorId)) return null;
-    anchor = await database.order.findFirst({ where: { customerId, id: cursorId }, select: { id: true, createdAt: true } })
+    anchor = await database.order.findFirst({ where: { ...scope, id: cursorId }, select: { id: true, createdAt: true } })
       .catch(orderReadFailed);
     if (!anchor) return null;
   }
@@ -110,14 +132,14 @@ export async function listCustomerOrderPage(database: Database, customerId: stri
   const comparison = newer ? "gt" : "lt";
   const rows = await database.order.findMany({
     where: {
-      customerId,
+      ...scope,
       ...(anchor && {
         // Bound the index scan by date, then compare IDs within that timestamp.
         createdAt: newer ? { gte: anchor.createdAt } : { lte: anchor.createdAt },
-        OR: [
+        AND: [{ OR: [
           { createdAt: { [comparison]: anchor.createdAt } },
           { createdAt: anchor.createdAt, id: { [comparison]: anchor.id } },
-        ],
+        ] }],
       }),
     },
     orderBy: [{ createdAt: direction }, { id: direction }],
@@ -140,12 +162,11 @@ export async function listCustomerOrderPage(database: Database, customerId: stri
 export async function findCustomerOrder(database: Database, customerId: string, id: string) {
   if (!isOrderUuid(id)) return null;
   return database.order.findFirst({
-    where: { id, customerId },
+    where: { id, ...customerOrders(customerId) },
     select: {
-      ...orderSummary, packageId: true, configuration: true, durationDays: true, bandwidthGb: true,
-      ipQuantity: true, countryAllocation: true, addOns: true, pricingSource: true,
+      ...orderSummary, configuration: true, durationDays: true, bandwidthGb: true,
+      ipQuantity: true, countryAllocation: true, addOns: true,
       fulfillment: { select: { status: true, proxyCredential: { select: { expiresAt: true } } } },
-      payment: { select: { deliverySuspendedAt: true } },
     },
   }).catch(orderReadFailed);
 }

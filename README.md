@@ -22,7 +22,7 @@ This project uses [`next/font`](https://nextjs.org/docs/app/building-your-applic
 
 ## CatProxies customer integration
 
-The server-side supplier integration reads DatacenterP and Ipv6p packages and Datacenter country stock from `https://catproxies.com/api/v1/user`. `UNIPROXY_CATALOG_SOURCE` selects `temporary` or `catproxies`; it defaults to `temporary`. Datacenter country availability is read from validated supplier stock in either catalog mode; without a current stock snapshot, Datacenter allocations and test orders are unavailable. In live catalog mode, only successfully mapped supplier packages and validated country stock are displayed. Supplier failures never fall back to temporary packages. Live prices are provisional catalog previews, not confirmed acquisition costs. [CatProxies customer API reference](https://catproxies.com/docs/api)
+The server-side supplier integration reads DatacenterP and Ipv6p packages and Datacenter country stock from `https://catproxies.com/api/v1/user`. Customer mode uses CatProxies. On an isolated instance with `UNIPROXY_CUSTOMER_MODE=testing`, `UNIPROXY_CATALOG_SOURCE` selects `temporary` or `catproxies` and defaults to `temporary`. Both catalog modes require validated country stock for Datacenter allocations. CatProxies browsing shows successfully mapped supplier packages and validated country stock, and shows a pricing unavailable state on supplier failures. Listed prices provide provisional customer estimates while acquisition costs are being confirmed. [CatProxies customer API reference](https://catproxies.com/docs/api)
 
 `npm run supplier:verify` uses Node.js 20.12 or later to load the root `.env` file. Set `CATPROXIES_API_KEY` there. The script runs read-only requests and prints aggregate validation results.
 
@@ -30,7 +30,7 @@ Configure `CATPROXIES_API_KEY` for Datacenter country availability in either cat
 
 The account and package responses omit an effective new-purchase cost, VAT, and details on purchase discounts and additional balance charges. For eligible existing orders, the renewal-options endpoint reports VAT for renewals, not new purchases. Do not treat blank or unconfirmed VAT or additional supplier charges as zero, and do not use `CATPROXIES_PURCHASE_VAT_PERCENT` to calculate provisional selling prices. Keep actual supplier acquisition costs unconfirmed and real payments, supplier purchases, renewals, and fulfillment disabled until those costs and charges are confirmed. Dashboard test orders remain temporary-catalog-only, non-payable, and unfulfilled; a live catalog preview cannot create one. [Full customer API reference](https://catproxies.com/docs/api/llms-full.txt)
 
-Live verification observed 69 Datacenter packages with positive bandwidth and 18 packages titled Unlimited with numeric `bandwidth: 0`, across 1-, 7- and 30-day terms. The live mapper requires the Unlimited title and zero-bandwidth value to agree. A supplier `speed: 0` value means no speed cap is provided; it is not interpreted as zero usable speed. The seven observed IPv6 packages have positive bandwidth and no IPv6 Unlimited packages were returned. Live catalogs contain only mapped supplier packages, so temporary IPv6 Unlimited offers are not copied into the live catalog. The temporary catalog remains available by selecting `UNIPROXY_CATALOG_SOURCE=temporary`. [Full customer API reference](https://catproxies.com/docs/api/llms-full.txt)
+Live verification observed 69 Datacenter packages with positive bandwidth and 18 packages titled Unlimited with numeric `bandwidth: 0`, across 1-, 7- and 30-day terms. The live mapper requires the Unlimited title and zero-bandwidth value to agree. A supplier `speed: 0` value means no speed cap is provided; it is not interpreted as zero usable speed. The seven observed IPv6 packages have positive bandwidth and no IPv6 Unlimited packages were returned. Live catalogs contain only mapped supplier packages, so temporary IPv6 Unlimited offers are not copied into the live catalog. [Full customer API reference](https://catproxies.com/docs/api/llms-full.txt)
 
 ## Payment persistence
 
@@ -43,6 +43,8 @@ The sandbox flow supports hosted invoice delivery, verified callback reconciliat
 See [database setup](docs/DATABASE.md), [payment integration](docs/PAYMENT_INTEGRATION.md), [testing](docs/TESTING.md) and [development status](docs/DEVELOPMENT_STATUS.md).
 
 See [supplier fulfillment](docs/SUPPLIER_FULFILLMENT.md) for the purchase rehearsal and credential configuration, and [progress](PROGRESS.md) for the latest verification and resume commands.
+
+See [commercial launch](docs/COMMERCIAL_LAUNCH.md) for live customer mode, launch prerequisites, and the Windows upgrade and rollback procedure.
 
 ## Learn More
 

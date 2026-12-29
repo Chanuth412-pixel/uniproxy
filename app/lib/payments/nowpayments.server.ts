@@ -1,6 +1,7 @@
 import "server-only";
 
 import { readBoundedUtf8 } from "../http/body.server";
+import { isCustomerTesting } from "../customer-mode.server";
 
 const apiBaseUrls = {
   sandbox: "https://api-sandbox.nowpayments.io/v1",
@@ -111,7 +112,7 @@ export function readNowPaymentsSandboxIpnSecret(): string | null {
   const enabled = process.env.NOWPAYMENTS_ENABLED?.trim() === "true";
   const environment = process.env.NOWPAYMENTS_ENVIRONMENT?.trim() || "sandbox";
   const secret = process.env.NOWPAYMENTS_SANDBOX_IPN_SECRET;
-  return enabled && environment === "sandbox" && secret?.trim() ? secret : null;
+  return isCustomerTesting() && enabled && environment === "sandbox" && secret?.trim() ? secret : null;
 }
 
 export function getNowPaymentsSandboxIpnCallbackUrl(): string {

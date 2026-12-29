@@ -2,9 +2,9 @@ import { formatTotal } from "../../lib/catalog/pricing";
 import { isSandboxCheckoutEnabled } from "../../lib/orders/sandbox-checkout.server";
 import { getTrustedInvoiceUrl } from "../../lib/payments/invoice-service.server";
 import { isNowPaymentsSandboxConfigured } from "../../lib/payments/nowpayments.server";
-import type { listCustomerSandboxOrderPayments } from "../../lib/payments/payment-store.server";
+import type { listCustomerOrderPayments } from "../../lib/payments/payment-store.server";
 
-type Payment = Awaited<ReturnType<typeof listCustomerSandboxOrderPayments>>[number];
+type Payment = Awaited<ReturnType<typeof listCustomerOrderPayments>>[number];
 
 const paymentDate = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" });
 const paymentStatuses: Record<Payment["status"], string> = {
@@ -14,8 +14,8 @@ const invoiceStatuses: Record<Payment["attempts"][number]["creationStatus"], str
   PREPARED: "Prepared", REQUESTING: "Creating", CREATED: "Created", UNKNOWN: "Unconfirmed", REJECTED: "Rejected",
 };
 
-export function PaymentTable({ payments }: { payments: Payment[] }) {
-  const canResume = isSandboxCheckoutEnabled() && isNowPaymentsSandboxConfigured();
+export function PaymentTable({ payments, sandbox }: { payments: Payment[]; sandbox: boolean }) {
+  const canResume = sandbox && isSandboxCheckoutEnabled() && isNowPaymentsSandboxConfigured();
 
   return (
     <div className="dash-order-table-wrap" role="region" aria-label="Payment history" tabIndex={0}>
@@ -38,7 +38,7 @@ export function PaymentTable({ payments }: { payments: Payment[] }) {
               ? getTrustedInvoiceUrl(attempt.invoiceUrl) : null;
             return (
               <tr key={payment.id}>
-                <th scope="row">{order.reference}<br /><small>Sandbox</small></th>
+                <th scope="row">{order.reference}{sandbox && <><br /><small>Sandbox</small></>}</th>
                 <td className="dash-order-price">{`${formatTotal(payment.expectedAmountCents)} ${payment.currency}`}</td>
                 <td><span className="dash-order-status" data-status={displayStatus}>
                   {payment.deliverySuspendedAt && payment.status !== "REFUNDED" ? "Refund reported" : paymentStatuses[displayStatus]}

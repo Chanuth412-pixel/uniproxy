@@ -6,14 +6,15 @@ import { validateFulfillmentSnapshot } from "./policy.server";
 
 type PurchaseOutcome =
   | { status: "confirmed"; idempotencyKey: string; reference: string; costCents: number }
-  | { status: "rejected"; idempotencyKey: string }
+  | { status: "provisioning"; idempotencyKey: string; reference: string }
+  | { status: "rejected"; idempotencyKey: string; reason?: "INSUFFICIENT_BALANCE" | "STOCK_UNAVAILABLE" | "SUPPLIER_REJECTED" }
   | { status: "unknown" };
 
 // Rehearsal contract. A future live adapter must prove correlation and report
 // uncertainty unless there is affirmative evidence of acceptance or rejection.
 export type SupplierPurchaseGateway = {
   purchase(input: { idempotencyKey: string; maximumCostCents: number; request: Prisma.JsonValue }): Promise<PurchaseOutcome>;
-  lookup(idempotencyKey: string): Promise<PurchaseOutcome>;
+  lookup(idempotencyKey: string, supplierReference: string | null): Promise<PurchaseOutcome>;
 };
 
 export async function prepareSupplierPurchase(database: PrismaClient, orderId: string, maximumCostCents: number) {
@@ -44,20 +45,23 @@ async function recordOutcome(
   outcome: PurchaseOutcome,
 ) {
   let data: Prisma.SupplierPurchaseUpdateManyMutationInput = { status: "UNKNOWN" };
+  let referenceFilter: Prisma.SupplierPurchaseWhereInput = { status: "DISPATCHING" };
   if (outcome.status !== "unknown" && outcome.idempotencyKey === purchase.idempotencyKey) {
     if (outcome.status === "rejected") {
-      data = { status: "REJECTED", resolvedAt: new Date() };
-    } else if (/^[A-Za-z0-9._:-]{1,128}$/.test(outcome.reference)
-      && Number.isSafeInteger(outcome.costCents) && outcome.costCents > 0 && outcome.costCents <= purchase.maximumCostCents) {
-      data = { status: "CONFIRMED", supplierReference: outcome.reference, actualCostCents: outcome.costCents, resolvedAt: new Date() };
+      data = { status: "REJECTED", rejectionReason: outcome.reason ?? "SUPPLIER_REJECTED", resolvedAt: new Date() };
+      referenceFilter = { status: { in: ["DISPATCHING", "UNKNOWN"] }, supplierReference: null };
+    } else if (/^[A-Za-z0-9._:-]{1,128}$/.test(outcome.reference)) {
+      data.supplierReference = outcome.reference;
+      referenceFilter = { status: { in: ["DISPATCHING", "UNKNOWN"] }, supplierReference: null };
+      if (outcome.status === "confirmed" && Number.isSafeInteger(outcome.costCents)
+        && outcome.costCents > 0 && outcome.costCents <= purchase.maximumCostCents) {
+        data = { ...data, status: "CONFIRMED", actualCostCents: outcome.costCents, resolvedAt: new Date() };
+        referenceFilter = { status: { in: ["DISPATCHING", "UNKNOWN"] }, OR: [{ supplierReference: null }, { supplierReference: outcome.reference }] };
+      }
     }
   }
-  const where: Prisma.SupplierPurchaseWhereInput = {
-    orderId: purchase.orderId,
-    status: { in: data.status === "UNKNOWN" ? ["DISPATCHING"] : ["DISPATCHING", "UNKNOWN"] },
-  };
   try {
-    await database.supplierPurchase.updateMany({ where, data });
+    await database.supplierPurchase.updateMany({ where: { orderId: purchase.orderId, ...referenceFilter }, data });
   } catch (error) {
     if (typeof error !== "object" || error === null || !("code" in error) || error.code !== "P2002") throw error;
     // A duplicate supplier reference cannot confirm a second purchase.
@@ -89,6 +93,6 @@ export function recoverInterruptedSupplierPurchase(database: PrismaClient, order
 export async function reconcileSupplierPurchase(database: PrismaClient, orderId: string, gateway: SupplierPurchaseGateway) {
   const purchase = await database.supplierPurchase.findFirst({ where: { orderId, status: "UNKNOWN" } });
   if (!purchase) return null;
-  const outcome = await gateway.lookup(purchase.idempotencyKey).catch((): PurchaseOutcome => ({ status: "unknown" }));
+  const outcome = await gateway.lookup(purchase.idempotencyKey, purchase.supplierReference).catch((): PurchaseOutcome => ({ status: "unknown" }));
   return recordOutcome(database, purchase, outcome);
 }

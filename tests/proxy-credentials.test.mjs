@@ -16,6 +16,11 @@ function stubModule(t, name, exports) {
 }
 
 test("the credentials route serves only authorized, same-origin uncached downloads", async (t) => {
+  const previousMode = process.env.UNIPROXY_CUSTOMER_MODE;
+  t.after(() => {
+    if (previousMode === undefined) delete process.env.UNIPROXY_CUSTOMER_MODE;
+    else process.env.UNIPROXY_CUSTOMER_MODE = previousMode;
+  });
   const orderId = randomUUID();
   let user = null;
   let lookups = 0;
@@ -40,6 +45,13 @@ test("the credentials route serves only authorized, same-origin uncached downloa
     headers: { "sec-fetch-site": site },
   }), { params: Promise.resolve({ id }) });
 
+  user = { id: randomUUID(), role: "CUSTOMER" };
+  process.env.UNIPROXY_CUSTOMER_MODE = "preview";
+  assert.equal((await request(orderId)).status, 404);
+  assert.equal(lookups, 0);
+
+  process.env.UNIPROXY_CUSTOMER_MODE = "testing";
+  user = null;
   assert.equal((await request(orderId)).status, 404);
   user = { id: randomUUID(), role: "ADMIN" };
   assert.equal((await request(orderId)).status, 404);
@@ -59,5 +71,5 @@ test("the credentials route serves only authorized, same-origin uncached downloa
   const failed = await request(orderId);
   assert.equal(failed.status, 503);
   assert.match(failed.headers.get("cache-control"), /no-store/);
-  assert.equal(await failed.text(), "Proxy credentials are temporarily unavailable.");
+  assert.equal(await failed.text(), "Proxy credentials are currently unavailable.");
 });

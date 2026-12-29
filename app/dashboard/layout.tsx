@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
 import localFont from "next/font/local";
 import { Suspense, type ReactNode } from "react";
-import { DashboardAccountMenu, DashboardShell } from "../components/dashboard/dashboard-shell";
+import { connection } from "next/server";
+import { DashboardAccountMenu, DashboardShell, DashboardTabs } from "../components/dashboard/dashboard-shell";
 import { requireUser } from "../lib/auth/authorization.server";
+import { isCustomerTesting } from "../lib/customer-mode.server";
 import "../components/dashboard/dashboard.css";
 
 export const metadata: Metadata = {
@@ -34,6 +36,11 @@ async function DashboardAccount() {
   return <DashboardAccountMenu email={user.email} isAdmin={user.role === "ADMIN"} />;
 }
 
+async function DashboardNavigation() {
+  await connection();
+  return <DashboardTabs showUsage={isCustomerTesting()} />;
+}
+
 export default function DashboardLayout({ children }: { children: ReactNode }) {
   const account = (
     <Suspense fallback={<span className="dash-account-pending" role="status">Checking account…</span>}>
@@ -41,5 +48,7 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
     </Suspense>
   );
 
-  return <DashboardShell className={`${plexSans.variable} ${plexMono.variable}`} account={account}>{children}</DashboardShell>;
+  return <DashboardShell className={`${plexSans.variable} ${plexMono.variable}`} account={account} navigation={<DashboardNavigation />}>
+    {children}
+  </DashboardShell>;
 }

@@ -1,6 +1,7 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { getDatabase } from "../app/lib/db.server";
+import { isCustomerTesting } from "../app/lib/customer-mode.server";
 import { processSimulatedFulfillmentBatch } from "../app/lib/fulfillment/worker.server";
 
 async function main() {
@@ -14,6 +15,11 @@ async function main() {
   const limit = Number(values["batch-size"]);
   if (modes.length > 1 || !/^\d+$/.test(values["batch-size"]) || limit < 1 || limit > 100) {
     throw new Error("Invalid fulfillment worker options");
+  }
+  if ((values.once || values.watch) && !isCustomerTesting()) {
+    console.error("Simulated fulfillment requires testing mode.");
+    process.exitCode = 1;
+    return;
   }
 
   const database = getDatabase();

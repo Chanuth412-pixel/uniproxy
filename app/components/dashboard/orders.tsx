@@ -3,7 +3,7 @@ import type { findCustomerOrder, listCustomerOrders } from "../../lib/orders/ord
 import { datacenterLocations } from "../../lib/catalog/locations";
 import { formatTotal } from "../../lib/catalog/pricing";
 import { dashboardLinks } from "./navigation";
-import { CredentialDownload, fulfillmentLabels } from "./proxy-plans";
+import { SandboxCredentialDownload, fulfillmentLabels } from "./proxy-plans";
 
 type OrderSummary = Awaited<ReturnType<typeof listCustomerOrders>>[number];
 type OrderDetails = NonNullable<Awaited<ReturnType<typeof findCustomerOrder>>>;
@@ -12,10 +12,6 @@ const orderDate = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle
 const quantity = new Intl.NumberFormat("en-US");
 const regionName = new Intl.DisplayNames(["en"], { type: "region" });
 const productNames = { DATACENTER: "Datacenter", IPV6: "IPv6" } as const;
-const pricingSources = {
-  TEMPORARY_CATALOG: "Temporary catalog",
-  CATPROXIES_LISTED_PRICE: "CatProxies listed price (provisional)",
-} as const;
 
 function OrderDate({ value }: { value: Date }) {
   return <time dateTime={value.toISOString()}>{orderDate.format(value)} UTC</time>;
@@ -25,8 +21,13 @@ const orderStatuses: Record<OrderSummary["status"], string> = {
   TEST: "Test order", AWAITING_PAYMENT: "Awaiting payment", PAID: "Paid",
 };
 
-function OrderStatus({ status }: { status: OrderSummary["status"] }) {
-  return <span className="dash-order-status" data-status={status}>{orderStatuses[status]}</span>;
+function OrderStatus({ order }: { order: OrderSummary }) {
+  return <>
+    {order.payment?.deliverySuspendedAt
+      ? <span className="dash-order-status" data-status="REVIEW_REQUIRED">Refund reported</span>
+      : <span className="dash-order-status" data-status={order.status}>{orderStatuses[order.status]}</span>}
+    {order.paymentEnvironment === "SANDBOX" && <><br /><small>Sandbox</small></>}
+  </>;
 }
 
 const tableDate = new Intl.DateTimeFormat("en-GB", {
@@ -57,7 +58,7 @@ export function OrderTable({ orders, label, compact = false }: { orders: OrderSu
               <td>{productNames[order.productType]} · {order.packageName}</td>
               <td><time dateTime={order.createdAt.toISOString()}>{tableDate.format(order.createdAt)}</time></td>
               <td className="dash-num">{formatTotal(order.sellingPriceCents)} <span className="dash-currency">{order.currency}</span></td>
-              <td><OrderStatus status={order.status} /></td>
+              <td><OrderStatus order={order} /></td>
             </tr>
           ))}
         </tbody>
@@ -67,6 +68,7 @@ export function OrderTable({ orders, label, compact = false }: { orders: OrderSu
 }
 
 export function OrderDetailsPanels({ order }: { order: OrderDetails }) {
+  const sandboxFulfillment = order.paymentEnvironment === "SANDBOX" ? order.fulfillment : null;
   const configuration = order.configuration;
   const options = configuration && typeof configuration === "object" && !Array.isArray(configuration) && Array.isArray(configuration.options)
     ? configuration.options : [];
@@ -100,18 +102,16 @@ export function OrderDetailsPanels({ order }: { order: OrderDetails }) {
             <div><dt>Package</dt><dd>{order.packageName}</dd></div>
             <div><dt>Created</dt><dd><OrderDate value={order.createdAt} /></dd></div>
             <div><dt>Total</dt><dd>{formatTotal(order.sellingPriceCents)} {order.currency}</dd></div>
-            <div><dt>Status</dt><dd><OrderStatus status={order.status} /></dd></div>
-            {order.fulfillment && <div><dt>Sandbox fulfillment</dt><dd>{fulfillmentLabels[order.fulfillment.status]}</dd></div>}
-            <div><dt>Pricing source</dt><dd>{pricingSources[order.pricingSource]}</dd></div>
+            <div><dt>Status</dt><dd><OrderStatus order={order} /></dd></div>
+            {sandboxFulfillment && <div><dt>Sandbox fulfillment</dt><dd>{order.payment?.deliverySuspendedAt ? "Delivery suspended" : fulfillmentLabels[sandboxFulfillment.status]}</dd></div>}
           </dl>
           {order.status === "TEST" && <p className="dash-order-note">Test orders record your package selection.</p>}
           {order.payment?.deliverySuspendedAt ? <p className="dash-order-note">Proxy delivery is suspended after a verified refund.</p>
-            : <CredentialDownload orderId={order.id} expiresAt={order.fulfillment?.proxyCredential?.expiresAt} />}
+            : <SandboxCredentialDownload orderId={order.id} expiresAt={sandboxFulfillment?.proxyCredential?.expiresAt} />}
         </section>
         <section className="surface dash-info-panel" aria-labelledby="order-configuration">
           <h2 id="order-configuration">Package configuration</h2>
           <dl className="dash-details">
-            <div><dt>Package ID</dt><dd>{order.packageId}</dd></div>
             <div><dt>Duration</dt><dd>{order.durationDays} {order.durationDays === 1 ? "day" : "days"}</dd></div>
             <div><dt>Bandwidth</dt><dd>{order.bandwidthGb ? `${quantity.format(order.bandwidthGb)} GB` : "Unlimited"}</dd></div>
             {order.ipQuantity !== null && <div><dt>IP quantity</dt><dd>{quantity.format(order.ipQuantity)}</dd></div>}

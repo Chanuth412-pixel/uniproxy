@@ -52,7 +52,7 @@ export async function reconcileSandboxPayment(
         where: { id: eventId },
       });
 
-    if (event.processingStatus === "PROCESSED") {
+    if (event.processingStatus !== "PENDING") {
       return {
         status: "already_processed" as const,
       };

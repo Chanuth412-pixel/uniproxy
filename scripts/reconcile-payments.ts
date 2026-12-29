@@ -1,5 +1,6 @@
 
 import { getDatabase } from "../app/lib/db.server";
+import { isCustomerTesting } from "../app/lib/customer-mode.server";
 import { markInterruptedSandboxInvoices } from "../app/lib/payments/payment-store.server";
 
 import {
@@ -31,7 +32,7 @@ async function main() {
   // sandbox configuration.
   if (mode !== "--dry-run") {
     if (
-      process.env.NOWPAYMENTS_ENABLED?.trim() !== "true" ||
+      !isCustomerTesting() || process.env.NOWPAYMENTS_ENABLED?.trim() !== "true" ||
       process.env.NOWPAYMENTS_ENVIRONMENT?.trim() !== "sandbox" ||
       !process.env.NOWPAYMENTS_SANDBOX_API_KEY?.trim()
     ) {
@@ -93,6 +94,8 @@ async function main() {
         reviewRequired: 0,
         alreadyProcessed: 0,
         deferred: 0,
+        retryScheduled: 0,
+        throttled: false,
         interruptedInvoices,
         failed: 0,
       };
@@ -109,6 +112,8 @@ async function main() {
         totals.reviewRequired += result.reviewRequired;
         totals.alreadyProcessed += result.alreadyProcessed;
         totals.deferred += result.deferred;
+        totals.retryScheduled += result.retryScheduled;
+        totals.throttled ||= result.throttled;
         totals.failed += result.failed;
 
         if (!result.nextCursor) break;

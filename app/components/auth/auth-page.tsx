@@ -15,7 +15,7 @@ type AuthPageMode = AuthMode | "recovery";
 const screens: Record<AuthPageMode, { title: string; description: string }> = {
   login: { title: "Welcome back", description: "Log in to your UniProxy account." },
   register: { title: "Create your account", description: "Enter your email and choose a password." },
-  recovery: { title: "Password recovery", description: "Password recovery is currently unavailable." },
+  recovery: { title: "Recover your account", description: "Contact support if you can’t sign in." },
 };
 
 type AuthPageProps = { mode: AuthPageMode; searchParams: Promise<CheckoutParameters> };

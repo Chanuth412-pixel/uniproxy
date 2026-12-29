@@ -38,6 +38,6 @@ export async function startSandboxCheckout(
     case "rejected":
       return { error: "The sandbox invoice could not be created." };
     case "not_payable":
-      return { error: "This order no longer has a pending payment. Check your orders for its status." };
+      return { error: "This invoice can no longer be opened. Check Payment History for the latest status." };
   }
 }

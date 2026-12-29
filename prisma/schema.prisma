@@ -250,11 +250,14 @@ model PaymentEvent {
   reasonCode              String?            @db.VarChar(64)
   receivedAt              DateTime           @default(now()) @db.Timestamptz(3)
   processedAt             DateTime?          @db.Timestamptz(3)
+  retryCount              Int                @default(0)
+  retryAfter              DateTime?          @db.Timestamptz(3)
   settledPayment          Payment?           @relation("SettlementEvidence")
   fulfillment             OrderFulfillment?
 
   @@unique([environment, source, payloadHash])
   @@index([processingStatus, receivedAt])
+  @@index([environment, source, processingStatus, retryAfter], map: "PaymentEvent_reconciliation_due_idx")
   @@index([environment, providerPaymentId])
   @@index([providerPaymentRecordId, environment, providerPaymentId], map: "PaymentEvent_provider_payment_idx")
 }
@@ -309,6 +312,7 @@ model SupplierPurchase {
   maximumCostCents Int
   requestSnapshot  Json
   supplierReference String?               @unique
+  rejectionReason   String?
   actualCostCents  Int?
   dispatchStartedAt DateTime?             @db.Timestamptz(3)
   resolvedAt        DateTime?             @db.Timestamptz(3)

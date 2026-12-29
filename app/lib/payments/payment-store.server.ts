@@ -194,6 +194,12 @@ const customerPaymentSelection = {
   } },
 } satisfies Prisma.PaymentSelect;
 
+// A waiting observation can be created just by opening the hosted invoice.
+export const reconciledPaymentProgress = {
+  where: { events: { some: { source: "RECONCILIATION", payload: { path: ["payment_status"], not: "waiting" } } } },
+  select: { id: true }, take: 1,
+} satisfies Prisma.PaymentAttempt$providerPaymentsArgs;
+
 export async function findCustomerPayment(database: PrismaClient, customer: Customer, environment: PaymentEnvironment, id: string) {
   validateCustomer(customer);
   validateEnvironment(environment);
@@ -208,15 +214,19 @@ export async function listCustomerPayments(database: PrismaClient, customer: Cus
     orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 50 });
 }
 
-export async function listCustomerSandboxOrderPayments(database: PrismaClient, customer: Customer) {
+export async function listCustomerOrderPayments(database: PrismaClient, customer: Customer, environment: PaymentEnvironment) {
   validateCustomer(customer);
+  validateEnvironment(environment);
   return database.payment.findMany({
     where: {
       customerId: customer.id,
       customer: { role: "CUSTOMER" },
-      environment: "SANDBOX",
+      environment,
       purpose: "ORDER_PAYMENT",
-      order: { customerId: customer.id, paymentEnvironment: "SANDBOX" },
+      order: {
+        customerId: customer.id, mode: "PAYABLE", paymentEnvironment: environment,
+        ...(environment === "PRODUCTION" && { NOT: { fulfillment: { is: { executionMode: "SIMULATED" } } } }),
+      },
     },
     select: {
       id: true, expectedAmountCents: true, currency: true, status: true, createdAt: true, deliverySuspendedAt: true,
@@ -224,10 +234,7 @@ export async function listCustomerSandboxOrderPayments(database: PrismaClient, c
       attempts: {
         orderBy: { attemptNumber: "desc" }, take: 1,
         select: { creationStatus: true, providerInvoiceId: true, invoiceUrl: true,
-          providerPayments: {
-            where: { events: { some: { source: "RECONCILIATION", payload: { path: ["payment_status"], not: "waiting" } } } },
-            select: { id: true }, take: 1,
-          },
+          providerPayments: reconciledPaymentProgress,
         },
       },
     },

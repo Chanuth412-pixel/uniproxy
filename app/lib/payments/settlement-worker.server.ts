@@ -1,6 +1,8 @@
 
 import "server-only";
 
+import { isCustomerTesting } from "../customer-mode.server";
+
 import type {
   PrismaClient,
 } from "../../generated/prisma/client";
@@ -43,7 +45,7 @@ export async function processSandboxSettlementBatch(
     throw new NowPaymentsError("disabled");
   }
 
-  if (environment !== "sandbox") {
+  if (environment !== "sandbox" || !isCustomerTesting()) {
     throw new NowPaymentsError("configuration");
   }
 

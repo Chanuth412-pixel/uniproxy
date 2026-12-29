@@ -1,4 +1,4 @@
-body:has(#main.auth-page) :is(.site-header, .footer, .support-popover) { display: none; }
+body:has(#main.auth-page) :is(.site-header, .footer) { display: none; }
 
 .auth-action-status, .auth-action-error { margin: 0; font-size: .875rem; }
 .auth-action-status { color: var(--muted); }

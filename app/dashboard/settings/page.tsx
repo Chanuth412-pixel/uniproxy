@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { DashboardContent, DashboardHeading, type DashboardUser } from "../../components/dashboard/dashboard-page";
 import { dashboardLinks } from "../../components/dashboard/navigation";
 import { ThemeControl } from "../../components/dashboard/theme-control";
+import { PasswordForm } from "../../components/dashboard/password-form";
 
 export const metadata: Metadata = { title: dashboardLinks.settings.label };
 
@@ -17,6 +18,10 @@ function SettingsPanels({ email, role, createdAt }: DashboardUser) {
           <div><dt>Account type</dt><dd>{role === "ADMIN" ? "Administrator" : "Customer"}</dd></div>
           <div><dt>Member since</dt><dd><time dateTime={createdAt.toISOString()}>{membershipDate.format(createdAt)}</time></dd></div>
         </dl>
+      </section>
+      <section className="surface dash-info-panel" aria-labelledby="dash-security">
+        <h2 id="dash-security">Password</h2>
+        <PasswordForm />
       </section>
       <section className="surface dash-info-panel" aria-labelledby="dash-appearance">
         <h2 id="dash-appearance">Appearance</h2>

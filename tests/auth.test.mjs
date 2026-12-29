@@ -103,7 +103,10 @@ test("login and registration establish sessions when the catalog cannot load", a
   stubModule(context, "../app/lib/auth/rate-limit.server.ts", { allowAuthenticationAttempt: async () => true });
   stubModule(context, "../app/lib/auth/session.server.ts", {
     async startSession(identify) {
-      const user = await identify({ user: { create: async ({ data }) => ({ id: "new-customer", role: data.role }) } });
+      const user = await identify({
+        $queryRaw: async () => [existingUser],
+        user: { create: async ({ data }) => ({ id: "new-customer", role: data.role }) },
+      });
       sessions.push(user);
       return user;
     },
@@ -220,7 +223,12 @@ test("session lookup and logout hide database errors and keep failed revocation 
   assert.equal(options.httpOnly, true);
 });
 
-test("test checkout refuses to save or replay an order after an account switch", async (context) => {
+test("test checkout requires testing mode and refuses an account switch", async (context) => {
+  const previousMode = process.env.UNIPROXY_CUSTOMER_MODE;
+  context.after(() => {
+    if (previousMode === undefined) delete process.env.UNIPROXY_CUSTOMER_MODE;
+    else process.env.UNIPROXY_CUSTOMER_MODE = previousMode;
+  });
   const owner = { id: randomUUID(), role: "CUSTOMER" };
   const other = { id: randomUUID(), role: "CUSTOMER" };
   const receipt = randomUUID();
@@ -252,6 +260,13 @@ test("test checkout refuses to save or replay an order after an account switch",
   context.after(() => { delete loadModule.cache[loadModule.resolve(path)]; });
   const { createTestOrder } = loadModule(path);
   const checkoutAction = createTestOrder.bind(null, owner.id);
+  process.env.UNIPROXY_CUSTOMER_MODE = "preview";
+  currentUser = owner;
+  assert.equal((await checkoutAction({ error: "" }, form)).error, "Order submission is unavailable.");
+  assert.equal(databaseReads, 0);
+
+  process.env.UNIPROXY_CUSTOMER_MODE = "testing";
+  currentUser = other;
   assert.match((await checkoutAction({ error: "" }, form)).error, /Your account changed/);
   assert.equal(databaseReads, 0);
 

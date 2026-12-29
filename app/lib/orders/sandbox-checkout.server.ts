@@ -3,6 +3,7 @@ import "server-only";
 import { readRequestUser } from "../auth/authorization.server";
 import { getCheckoutCatalog } from "../catalog/catalog-source.server";
 import { getDatabase } from "../db.server";
+import { isCustomerTesting } from "../customer-mode.server";
 import { createPaymentInvoice } from "../payments/invoice-service.server";
 import { isNowPaymentsSandboxConfigured } from "../payments/nowpayments.server";
 import { createPaymentWithAttempt, PaymentPersistenceError } from "../payments/payment-store.server";
@@ -26,7 +27,7 @@ type SandboxCheckoutResult =
   };
 
 export function isSandboxCheckoutEnabled(): boolean {
-  return process.env.UNIPROXY_SANDBOX_CHECKOUT_ENABLED?.trim() === "true";
+  return isCustomerTesting() && process.env.UNIPROXY_SANDBOX_CHECKOUT_ENABLED?.trim() === "true";
 }
 
 export async function createSandboxCheckout(

@@ -9,11 +9,11 @@ import { Icon } from "../ui";
 import { dashboardLinks, dashboardTabs } from "./navigation";
 import { ThemeControl } from "./theme-control";
 
-function Tabs({ pathname = "" }: { pathname?: string }) {
+function Tabs({ pathname = "", showUsage = false }: { pathname?: string; showUsage?: boolean }) {
   return (
     <nav className="dash-tabs" aria-label="Dashboard">
       <ul>
-        {dashboardTabs.map(({ href, tab }) => {
+        {dashboardTabs.filter(({ href }) => showUsage || href !== dashboardLinks.usage.href).map(({ href, tab }) => {
           const current = pathname === href;
           const active = current || (href !== dashboardLinks.overview.href && pathname.startsWith(`${href}/`));
           return (
@@ -27,8 +27,8 @@ function Tabs({ pathname = "" }: { pathname?: string }) {
   );
 }
 
-function ActiveTabs() {
-  return <Tabs pathname={usePathname()} />;
+export function DashboardTabs({ showUsage }: { showUsage: boolean }) {
+  return <Tabs pathname={usePathname()} showUsage={showUsage} />;
 }
 
 export function DashboardAccountMenu({ email, isAdmin }: { email: string; isAdmin: boolean }) {
@@ -74,7 +74,12 @@ export function DashboardAccountMenu({ email, isAdmin }: { email: string; isAdmi
   );
 }
 
-export function DashboardShell({ account, className = "", children }: { account: ReactNode; className?: string; children: ReactNode }) {
+export function DashboardShell({ account, navigation, className = "", children }: {
+  account: ReactNode;
+  navigation: ReactNode;
+  className?: string;
+  children: ReactNode;
+}) {
   return (
     <div className={`dash-root ${className}`}>
       <header className="dash-topbar">
@@ -84,7 +89,7 @@ export function DashboardShell({ account, className = "", children }: { account:
             <span>UniProxy</span>
           </Link>
           <Suspense fallback={<Tabs />}>
-            <ActiveTabs />
+            {navigation}
           </Suspense>
           <div className="dash-topbar-end">{account}</div>
         </div>

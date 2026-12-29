@@ -1,11 +1,35 @@
 import "server-only";
 
 import type { FulfillmentStatus, PrismaClient } from "../../generated/prisma/client";
+import { isCustomerTesting } from "../customer-mode.server";
 
-export function listCustomerProxyPlans(database: PrismaClient, customer: { id: string; role: string }, take = 50) {
-  if (customer.role !== "CUSTOMER") return Promise.resolve([]);
+type Customer = { id: string; role: string };
+
+function sandboxPlans(customerId: string) {
+  return {
+    executionMode: "SIMULATED",
+    order: { customerId, customer: { role: "CUSTOMER" }, mode: "PAYABLE", status: "PAID", paymentEnvironment: "SANDBOX" },
+    payment: { customerId, purpose: "ORDER_PAYMENT", environment: "SANDBOX" },
+  } as const;
+}
+
+export function countReadySandboxPlans(database: PrismaClient, customer: Customer) {
+  if (customer.role !== "CUSTOMER" || !isCustomerTesting()) return Promise.resolve(0);
+  const scope = sandboxPlans(customer.id);
+  return database.orderFulfillment.count({
+    where: {
+      ...scope,
+      status: "COMPLETED",
+      payment: { ...scope.payment, deliverySuspendedAt: null },
+      proxyCredential: { is: { expiresAt: { gt: new Date() } } },
+    },
+  });
+}
+
+export function listSandboxProxyPlans(database: PrismaClient, customer: Customer, take = 50) {
+  if (customer.role !== "CUSTOMER" || !isCustomerTesting()) return Promise.resolve([]);
   return database.orderFulfillment.findMany({
-    where: { executionMode: "SIMULATED", order: { customerId: customer.id, customer: { role: "CUSTOMER" }, status: "PAID" } },
+    where: sandboxPlans(customer.id),
     select: {
       orderId: true, status: true,
       order: { select: { reference: true, packageName: true, bandwidthGb: true } },
@@ -20,10 +44,14 @@ export function listCustomerProxyPlans(database: PrismaClient, customer: { id: s
 export async function loadAdminOperations(database: PrismaClient, admin: { role: string }, status?: FulfillmentStatus) {
   if (admin.role !== "ADMIN") throw new Error("Administrator access is required.");
   const reviewFilter = { environment: "SANDBOX", processingStatus: "REVIEW_REQUIRED" } as const;
-  const [groups, paymentReviews, uncertainInvoices, reviews, jobs] = await Promise.all([
+  const [groups, paymentReviews, uncertainInvoices, callbackQueue, reviews, jobs] = await Promise.all([
     database.orderFulfillment.groupBy({ by: ["status"], _count: { _all: true } }),
     database.paymentEvent.count({ where: reviewFilter }),
     database.paymentAttempt.count({ where: { environment: "SANDBOX", creationStatus: "UNKNOWN" } }),
+    database.paymentEvent.aggregate({
+      where: { environment: "SANDBOX", source: "IPN", processingStatus: "PENDING" },
+      _count: { _all: true }, _min: { receivedAt: true },
+    }),
     database.paymentEvent.findMany({
       where: reviewFilter, orderBy: [{ receivedAt: "desc" }, { id: "desc" }], take: 20,
       select: { id: true, source: true, attemptReference: true, reasonCode: true, receivedAt: true },
@@ -32,7 +60,8 @@ export async function loadAdminOperations(database: PrismaClient, admin: { role:
       where: status ? { status } : undefined,
       select: {
         orderId: true, status: true, createdAt: true, failureCode: true,
-        supplierPurchase: { select: { status: true } }, payment: { select: { deliverySuspendedAt: true } },
+        supplierPurchase: { select: { status: true, rejectionReason: true, supplierReference: true } },
+        payment: { select: { deliverySuspendedAt: true } },
         order: { select: { reference: true, packageName: true } },
       },
       orderBy: [{ createdAt: "desc" }, { orderId: "desc" }],
@@ -40,5 +69,5 @@ export async function loadAdminOperations(database: PrismaClient, admin: { role:
     }),
   ]);
   const counts = Object.fromEntries(groups.map(({ status: bucket, _count }) => [bucket, _count._all]));
-  return { counts, paymentReviews, uncertainInvoices, reviews, jobs };
+  return { counts, paymentReviews, uncertainInvoices, callbackQueue, reviews, jobs };
 }

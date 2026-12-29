@@ -1,4 +1,4 @@
-import { Brand, Icon, IconTile, PageLink } from "../ui";
+import { Brand, Icon, PageLink } from "../ui";
 import { contactEmail, contactHref, trialHref, useCases } from "./content";
 import { availableProductIds } from "../../lib/catalog/product-availability";
 import { products, productHref } from "../../lib/catalog/products";
@@ -27,8 +27,7 @@ const footerGroups = [
 
 export function SiteFooter() {
   return (
-    <>
-      <footer id="contact" className="footer">
+    <footer id="contact" className="footer">
         <div className="shell">
           <div className="footer-grid">
             <div className="footer-contact">
@@ -48,14 +47,6 @@ export function SiteFooter() {
             <a href="#top">Back to top <Icon name="chevron" /></a>
           </div>
         </div>
-      </footer>
-      <details className="support-popover" hidden>
-        <summary aria-label="UniProxy support"><Icon name="message" className="support-message" /><Icon name="close" className="support-close" /></summary>
-        <div className="support-panel surface">
-          <IconTile icon="message" />
-          <div><strong>Talk to UniProxy</strong><p>Ask about coverage, proxy types or trial access.</p><a href={contactHref}>Email UniProxy <Icon name="arrow" /></a></div>
-        </div>
-      </details>
-    </>
+    </footer>
   );
 }

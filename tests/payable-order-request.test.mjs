@@ -319,7 +319,7 @@ test("rejects duplicate selection and idempotency form fields", () => {
   for (const field of ["selection", "idempotencyKey"]) {
     const form = makeForm();
     form.append(field, form.get(field));
-    assert.match(validatePayableOrderRequest(form, catalog).error, /choose a valid|reopen the checkout/i);
+    assert.match(validatePayableOrderRequest(form, catalog).error, /choose a valid|reopen checkout/i);
   }
 });
 

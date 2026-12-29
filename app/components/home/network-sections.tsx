@@ -14,7 +14,7 @@ const features = [
   { icon: "network", title: "Datacenter and IPv6 pools", description: "Choose server-hosted addresses or native IPv6 access for supported destinations." },
   { icon: "pin", title: "Country targeting", description: "Choose the country for each order. Datacenter orders can split their IPs across several countries." },
   { icon: "activity", title: "Static and rotating sessions", description: "Rotate through the IP pool or keep the same address for a multi-step workflow." },
-  { icon: "bolt", title: "Metered or unlimited traffic", description: "Buy a set amount of traffic, or an unlimited tier on eligible datacenter pool sizes and IPv6 speed plans." },
+  { icon: "bolt", title: "Metered or unlimited traffic", description: "Choose a traffic allowance or an unlimited package where available." },
   { icon: "code", title: "HTTP and SOCKS5", description: "Works with curl, browser automation, scraping frameworks and anything else that accepts a proxy URL. Datacenter also supports UDP." },
   { icon: "shield", title: "Credential-based access", description: "Authenticate with a username and password. Supported plans can also use IP allowlisting." },
 ] as const;
@@ -126,7 +126,7 @@ export function NetworkSections({ unlimitedSection }: { unlimitedSection?: React
       <section className="section section--compact contact-cta">
         <div className="shell">
           <div className="contact-inner">
-            <h2>Want to test before you buy?</h2>
+            <h2>Interested in a proxy trial?</h2>
             <p>Tell us which sites and countries you need, and we’ll reply about trial availability.</p>
             <div className="flex flex-wrap justify-center gap-3"><ButtonLink href={trialHref} arrow>Ask about a trial</ButtonLink><ButtonLink href={contactHref} variant="secondary">Email sales</ButtonLink></div>
           </div>

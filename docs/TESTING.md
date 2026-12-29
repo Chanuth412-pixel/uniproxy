@@ -31,7 +31,11 @@ With `DATABASE_URL` set to an isolated test database, use `npm run fulfillment:w
 
 ## Built preview smoke test
 
-Run `npm run build` with the temporary catalog and payment configuration disabled, then `npm run test:preview:http` with `ORDER_TEST_DATABASE_URL` set to the migrated local order database. The test starts the build on an ephemeral loopback port and uses temporary PostgreSQL customer and admin sessions. It checks readiness, customer receipt ownership, admin authorization, the proxy page, the credential response headers and the disabled payment callback. The test deletes its own fixtures and stops the preview.
+Run `npm run build` with payments disabled, then `npm run test:preview:http` with `ORDER_TEST_DATABASE_URL` set to the migrated local order database. The test starts the build in testing mode on an ephemeral loopback port and uses temporary PostgreSQL customer and admin sessions. It checks readiness, customer receipt ownership, admin authorization, the proxy page, the credential response headers and the disabled payment callback. The test deletes its own fixtures and stops the preview.
+
+Run `npm.cmd run test:preview:browser` against the same build and database settings. The test requires Microsoft Edge by default and creates an isolated database for a checkout with provider fixtures. It also starts a customer-facing instance against that database with the original RDP settings and both payment flags disabled. It checks every dashboard route, catalog and account pages, order history and receipt isolation, and credential access while the simulated credentials are still valid. To verify callback routing through Basic Auth, set `UNIPROXY_TEST_CADDY` to the path of a local Caddy executable. The test starts a separate loopback Caddy process and checks its preview challenge, signature rejection and signed callback replay before reconciliation and simulated fulfillment.
+
+The browser journey also changes a customer's password, checks that the old password and another session can no longer sign in, and opens a separate optimized server with live defaults against the same test database. The live checks verify that preview records, actions and credential downloads are excluded even when the database contains preview transactions.
 
 Additional source verification commands are available after client generation.
 
