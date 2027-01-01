@@ -25,7 +25,7 @@ export function SandboxPaymentForm({ selection, idempotencyKey, checkoutAction, 
   );
 }
 
-export function SandboxPaymentSubmit() {
+export function SandboxPaymentSubmit({ sandbox = true }: { sandbox?: boolean }) {
   const { error, pending } = useContext(SandboxPaymentStatus);
   const formStatus = useFormStatus();
   const allocationReady = useDatacenterAllocationReady();
@@ -33,7 +33,7 @@ export function SandboxPaymentSubmit() {
     <>
       {error && <p className="surface dash-order-error" role="alert">{error}</p>}
       <button className="button button--primary" type="submit" disabled={pending || formStatus.pending || !allocationReady}>
-        {pending ? "Preparing sandbox payment…" : "Pay in sandbox"}
+        {pending ? (sandbox ? "Preparing sandbox payment…" : "Preparing payment…") : (sandbox ? "Pay in sandbox" : "Pay with crypto")}
       </button>
     </>
   );

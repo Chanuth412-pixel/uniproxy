@@ -1,5 +1,6 @@
 import "server-only";
 
+import { isIP } from "node:net";
 import { readBoundedUtf8 } from "../http/body.server";
 import { isCustomerTesting } from "../customer-mode.server";
 
@@ -18,7 +19,7 @@ const exactAmountFields = new Set(["price_amount", "pay_amount", "actually_paid"
 
 const errorMessages = {
   disabled: "NOWPayments operations are disabled.",
-  production_locked: "Production invoice creation is disabled in this release.",
+  production_locked: "Production invoice creation is disabled.",
   configuration: "NOWPayments configuration is missing or invalid.",
   timeout: "The NOWPayments request timed out.",
   network: "Could not communicate with NOWPayments.",
@@ -77,8 +78,9 @@ export type NowPaymentsPaymentStatus = {
   order_id?: string | null;
   order_description?: string | null;
   purchase_id?: PaymentIdentifier | null;
+  parent_payment_id?: PaymentIdentifier | null;
   outcome_amount?: DecimalAmount | null;
-  outcome_currency?: string;
+  outcome_currency?: string | null;
   payment_extra_ids?: PaymentIdentifier[];
 };
 
@@ -128,6 +130,27 @@ export function getNowPaymentsSandboxIpnCallbackUrl(): string {
   return parseIpnCallback(process.env.NOWPAYMENTS_SANDBOX_IPN_CALLBACK_URL, sandboxIpnPath);
 }
 
+export function isNowPaymentsProductionProcessingEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env.UNIPROXY_CUSTOMER_MODE?.trim() === "live"
+    && env.NOWPAYMENTS_ENABLED?.trim() === "true"
+    && env.NOWPAYMENTS_ENVIRONMENT?.trim() === "production"
+    && productionConfigurationProblems(env).length === 0;
+}
+
+export function isNowPaymentsProductionCheckoutEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env.UNIPROXY_PRODUCTION_CHECKOUT_ENABLED?.trim() === "true"
+    && isNowPaymentsProductionProcessingEnabled(env);
+}
+
+export function readNowPaymentsProductionIpnSecret(): string | null {
+  return isNowPaymentsProductionProcessingEnabled() ? process.env.NOWPAYMENTS_PRODUCTION_IPN_SECRET ?? null : null;
+}
+
+export function getNowPaymentsProductionIpnCallbackUrl(): string {
+  if (!isNowPaymentsProductionCheckoutEnabled()) throw new NowPaymentsError("production_locked");
+  return parseIpnCallback(process.env.NOWPAYMENTS_PRODUCTION_IPN_CALLBACK_URL, productionIpnPath);
+}
+
 function parseIpnCallback(value: string | undefined, path: string): string {
   const input = value?.trim() ?? "";
   let url: URL;
@@ -140,6 +163,7 @@ function parseIpnCallback(value: string | undefined, path: string): string {
   const hostname = url.hostname.replace(/\.$/, "");
   if (!/^https:\/\/[^/]/i.test(input) || url.protocol !== "https:" || url.username || url.password
     || url.href !== `${url.origin}${path}`
+    || (path === productionIpnPath && (!hostname.includes(".") || isIP(hostname) !== 0 || url.port !== ""))
     || hostname === "localhost" || hostname.endsWith(".localhost")
     || /^127(?:\.\d{1,3}){3}$/.test(hostname) || hostname === "[::1]") {
     throw new NowPaymentsError("configuration");
@@ -147,21 +171,32 @@ function parseIpnCallback(value: string | undefined, path: string): string {
   return url.href;
 }
 
-export function inspectNowPaymentsProductionConfiguration(env: NodeJS.ProcessEnv = process.env) {
+function productionConfigurationProblems(env: NodeJS.ProcessEnv): string[] {
   const apiKey = env.NOWPAYMENTS_PRODUCTION_API_KEY?.trim();
   const ipnSecret = env.NOWPAYMENTS_PRODUCTION_IPN_SECRET?.trim();
   const problems: string[] = [];
-  if (!apiKey || apiKey === env.NOWPAYMENTS_SANDBOX_API_KEY?.trim()) problems.push("production_api_key");
-  if (!ipnSecret || ipnSecret === env.NOWPAYMENTS_SANDBOX_IPN_SECRET?.trim()) problems.push("production_ipn_secret");
+  if (!apiKey || apiKey === env.NOWPAYMENTS_SANDBOX_API_KEY?.trim()) problems.push("NOWPAYMENTS_PRODUCTION_API_KEY");
+  if (!ipnSecret || ipnSecret === env.NOWPAYMENTS_SANDBOX_IPN_SECRET?.trim()) problems.push("NOWPAYMENTS_PRODUCTION_IPN_SECRET");
   try {
     parseIpnCallback(env.NOWPAYMENTS_PRODUCTION_IPN_CALLBACK_URL, productionIpnPath);
   } catch {
-    problems.push("production_callback_url");
+    problems.push("NOWPAYMENTS_PRODUCTION_IPN_CALLBACK_URL");
   }
-  if (env.NOWPAYMENTS_ENABLED?.trim() === "true" && env.NOWPAYMENTS_ENVIRONMENT?.trim() === "production") {
-    problems.push("production_environment_enabled");
+  if (readRequestTimeout(env) === null) problems.push("NOWPAYMENTS_REQUEST_TIMEOUT_MS");
+  return problems;
+}
+
+export function inspectNowPaymentsProductionConfiguration(env: NodeJS.ProcessEnv = process.env) {
+  const problems = productionConfigurationProblems(env);
+  if (![undefined, "false", "true"].includes(env.UNIPROXY_PRODUCTION_CHECKOUT_ENABLED?.trim())) {
+    problems.push("UNIPROXY_PRODUCTION_CHECKOUT_ENABLED");
   }
-  return { configurationValid: problems.length === 0, invoiceCreationLocked: true, problems };
+  return {
+    configurationValid: problems.length === 0,
+    invoiceCreationLocked: !isNowPaymentsProductionCheckoutEnabled(env),
+    processingEnabled: isNowPaymentsProductionProcessingEnabled(env),
+    problems,
+  };
 }
 
 export function inspectNowPaymentsSandboxConfiguration(env: NodeJS.ProcessEnv = process.env) {
@@ -229,7 +264,14 @@ async function requestJson(path: `/${string}`,
     throw new NowPaymentsError("configuration");
   }
 
-  if (environment === "production" && method === "POST") throw new NowPaymentsError("production_locked");
+  if (environment === "production") {
+    if (method === "POST" && (expectedEnvironment !== "production" || !isNowPaymentsProductionCheckoutEnabled())) {
+      throw new NowPaymentsError("production_locked");
+    }
+    if (expectedEnvironment !== "production" || !isNowPaymentsProductionProcessingEnabled()) {
+      throw new NowPaymentsError("configuration");
+    }
+  }
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
@@ -396,8 +438,9 @@ function readPaymentStatus(value: unknown): NowPaymentsPaymentStatus {
     order_id: optionalField(value, "order_id", isNullableString),
     order_description: optionalField(value, "order_description", isNullableString),
     purchase_id: optionalField(value, "purchase_id", isNullableIdentifier),
+    parent_payment_id: optionalField(value, "parent_payment_id", isNullableIdentifier),
     outcome_amount: optionalField(value, "outcome_amount", isNullableAmount),
-    outcome_currency: optionalField(value, "outcome_currency", isNonemptyString),
+    outcome_currency: optionalField(value, "outcome_currency", (field): field is string | null => field === null || isCurrency(field)),
   };
 
   for (const [key, field] of Object.entries(fields)) {
@@ -414,9 +457,12 @@ function readPaymentStatus(value: unknown): NowPaymentsPaymentStatus {
   return payment;
 }
 
-export async function createNowPaymentsInvoice(input: CreateNowPaymentsInvoiceInput,expectedEnvironment?: NowPaymentsEnvironment,): Promise<NowPaymentsInvoice> {
+export async function createNowPaymentsInvoice(input: CreateNowPaymentsInvoiceInput, expectedEnvironment?: NowPaymentsEnvironment): Promise<NowPaymentsInvoice> {
   validateInvoiceInput(input);
-  const response = await requestJson("/invoice", "POST", invoiceRequestBody(input), 201,expectedEnvironment,);
+  if (expectedEnvironment === "production" && input.ipnCallbackUrl !== getNowPaymentsProductionIpnCallbackUrl()) {
+    throw new NowPaymentsError("configuration");
+  }
+  const response = await requestJson("/invoice", "POST", invoiceRequestBody(input), 201, expectedEnvironment);
   return readInvoice(response);
 }
 
@@ -424,7 +470,7 @@ export async function getNowPaymentsPaymentStatus(
   paymentId: PaymentIdentifier,
   expectedEnvironment?: NowPaymentsEnvironment,
 ): Promise<NowPaymentsPaymentStatus> {
-  if (!isPaymentIdentifier(paymentId)) {
+  if (!isPaymentIdentifier(paymentId) || paymentId === "." || paymentId === "..") {
     throw new NowPaymentsError("invalid_request");
   }
 

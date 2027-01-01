@@ -360,7 +360,7 @@ test("Datacenter availability and payment share the same country allocation fiel
   const { getCheckoutContext } = loadModule("../app/lib/catalog/checkout-context.server.ts");
   const context = getCheckoutContext(new URLSearchParams(`${datacenterSelection}&quoted=4144`), catalog, "catproxies");
   const quote = createElement(CheckoutQuote, {
-    context, description: "Sandbox checkout", forSandbox: true,
+    context, description: "Sandbox checkout", forPayment: true,
     availabilityAction: async () => ({ ok: true, message: "Available" }),
     allocationLocations: [{ id: "us", label: "United States", available: 1000 }],
   }, createElement(SandboxPaymentSubmit));

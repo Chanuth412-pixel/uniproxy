@@ -12,9 +12,9 @@ import { toCheckoutQuery, type CheckoutParameters } from "../../../lib/catalog/c
 import { isCustomerTesting } from "../../../lib/customer-mode.server";
 import { checkDatacenterAvailability } from "../../../lib/orders/datacenter-availability.actions";
 import { createTestOrder } from "../../../lib/orders/actions";
-import { startSandboxCheckout } from "../../../lib/orders/sandbox-checkout.actions";
+import { startProductionCheckout, startSandboxCheckout } from "../../../lib/orders/sandbox-checkout.actions";
 import { isSandboxCheckoutEnabled } from "../../../lib/orders/sandbox-checkout.server";
-import { isNowPaymentsSandboxConfigured } from "../../../lib/payments/nowpayments.server";
+import { isNowPaymentsProductionCheckoutEnabled, isNowPaymentsSandboxConfigured } from "../../../lib/payments/nowpayments.server";
 
 export const metadata: Metadata = { title: "Checkout" };
 
@@ -54,28 +54,31 @@ async function DashboardCheckoutSelection({ searchParams, customerId }: Checkout
   const stockCapacity = stock?.locations.reduce((sum, location) => sum + (location.available ?? 0), 0) ?? 0;
   const hasDatacenterStock = context.id !== "datacenter" || (stock?.available === true
     && stockCapacity >= Number(context.selection.offer.choices.ips));
-  const canCreate = isCustomerTesting() && customerId !== null && catalog.source === "temporary" && hasDatacenterStock;
+  const sandbox = isCustomerTesting();
+  const canCreate = sandbox && customerId !== null && catalog.source === "temporary" && hasDatacenterStock;
   const sandboxCheckoutRequested = isSandboxCheckoutEnabled() && customerId !== null && catalog.source === "catproxies";
-  const sandboxCustomerId = (context.id === "ipv6" || context.id === "datacenter") && catalog.freshness === "fresh"
-    && sandboxCheckoutRequested && isNowPaymentsSandboxConfigured() ? customerId : null;
-  const canPayInSandbox = sandboxCustomerId !== null && hasDatacenterStock && !context.quoteNeedsConfirmation;
-  const description = sandboxCustomerId
+  const paymentsAvailable = sandbox ? sandboxCheckoutRequested && isNowPaymentsSandboxConfigured()
+    : isNowPaymentsProductionCheckoutEnabled();
+  const payingCustomerId = (context.id === "ipv6" || context.id === "datacenter") && catalog.freshness === "fresh"
+    && catalog.source === "catproxies" && paymentsAvailable ? customerId : null;
+  const canPay = payingCustomerId !== null && hasDatacenterStock && !context.quoteNeedsConfirmation;
+  const description = sandbox && payingCustomerId
     ? "Sandbox checkout. Use test funds only. Fulfillment is simulated."
     : canCreate
       ? "Test orders save your selection without payment or delivery."
       : "Review your selected plan and estimated total.";
   const quote = (
-    <CheckoutQuote context={context} forOrder={canCreate} forSandbox={canPayInSandbox}
+    <CheckoutQuote context={context} forOrder={canCreate} forPayment={canPay}
       allocationLocations={stock?.available ? stock.locations : null}
       availabilityAction={catalog.source === "catproxies" && !context.quoteNeedsConfirmation ? checkDatacenterAvailability : undefined}
-      availabilityIdempotencyKey={!canPayInSandbox && catalog.source === "catproxies" && context.id === "datacenter" && !context.quoteNeedsConfirmation ? randomUUID() : undefined}
+      availabilityIdempotencyKey={!canPay && catalog.source === "catproxies" && context.id === "datacenter" && !context.quoteNeedsConfirmation ? randomUUID() : undefined}
       reconfirmHref={`${buy}/checkout?${selection}`}
       description={description}>
-      {canPayInSandbox
-        ? <SandboxPaymentSubmit />
+      {canPay
+        ? <SandboxPaymentSubmit sandbox={sandbox} />
         : canCreate
           ? <TestOrderSubmit />
-          : catalog.source === "catproxies" && !sandboxCustomerId
+          : catalog.source === "catproxies" && !payingCustomerId
             ? <p className="checkout-account-link" role="status">{sandboxCheckoutRequested
               ? "Sandbox payments are unavailable. Contact the preview operator."
               : "Payments are currently unavailable."}</p>
@@ -86,9 +89,9 @@ async function DashboardCheckoutSelection({ searchParams, customerId }: Checkout
 
   return (
     <div className="catalog-page dash-catalog dash-checkout">
-      {canPayInSandbox ? (
-        <SandboxPaymentForm key={`${sandboxCustomerId}:${selection}`} selection={selection} idempotencyKey={randomUUID()}
-          checkoutAction={startSandboxCheckout.bind(null, sandboxCustomerId)}>
+      {canPay ? (
+        <SandboxPaymentForm key={`${payingCustomerId}:${selection}`} selection={selection} idempotencyKey={randomUUID()}
+          checkoutAction={(sandbox ? startSandboxCheckout : startProductionCheckout).bind(null, payingCustomerId)}>
           {quote}
         </SandboxPaymentForm>
       ) : canCreate ? (

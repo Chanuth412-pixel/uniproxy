@@ -5,7 +5,8 @@ import { getCheckoutCatalog } from "../catalog/catalog-source.server";
 import { getDatabase } from "../db.server";
 import { isCustomerTesting } from "../customer-mode.server";
 import { createPaymentInvoice } from "../payments/invoice-service.server";
-import { isNowPaymentsSandboxConfigured } from "../payments/nowpayments.server";
+import { isNowPaymentsProductionCheckoutEnabled, isNowPaymentsSandboxConfigured } from "../payments/nowpayments.server";
+import type { PaymentEnvironment } from "../../generated/prisma/client";
 import { createPaymentWithAttempt, PaymentPersistenceError } from "../payments/payment-store.server";
 import { checkDatacenterCountryStock } from "../supplier/datacenter-stock.server";
 import { isOrderUuid } from "./order-request";
@@ -17,7 +18,7 @@ const checkoutDependencies = {
   savePayableOrder, createPaymentWithAttempt,
 };
 
-type SandboxCheckoutResult =
+type CheckoutResult =
   | ({ orderId: string; paymentId: string } & Awaited<ReturnType<typeof createPaymentInvoice>>)
   | {
     status: "disabled" | "forbidden" | "catalog_unavailable" | "invalid_checkout" | "conflict" | "unavailable";
@@ -30,13 +31,20 @@ export function isSandboxCheckoutEnabled(): boolean {
   return isCustomerTesting() && process.env.UNIPROXY_SANDBOX_CHECKOUT_ENABLED?.trim() === "true";
 }
 
-export async function createSandboxCheckout(
+export function createSandboxCheckout(form: FormData, dependencies = checkoutDependencies, checkout?: { customerId: string }) {
+  return createHostedCheckout("SANDBOX", form, checkout, dependencies);
+}
+
+export async function createHostedCheckout(
+  environment: PaymentEnvironment,
   form: FormData,
-  dependencies = checkoutDependencies,
   checkout?: { customerId: string },
-): Promise<SandboxCheckoutResult> {
-  if (!isSandboxCheckoutEnabled()) {
-    return { status: "disabled", error: "Sandbox checkout is disabled." };
+  dependencies = checkoutDependencies,
+): Promise<CheckoutResult> {
+  const sandbox = environment === "SANDBOX";
+  const checkoutLabel = sandbox ? "sandbox checkout" : "checkout";
+  if (!(sandbox ? isSandboxCheckoutEnabled() : isNowPaymentsProductionCheckoutEnabled())) {
+    return { status: "disabled", error: sandbox ? "Sandbox checkout is disabled." : "Payments are currently unavailable." };
   }
 
   let orderId: string | undefined;
@@ -44,12 +52,12 @@ export async function createSandboxCheckout(
   try {
     const customer = await dependencies.readRequestUser();
     if (customer?.role !== "CUSTOMER" || !isOrderUuid(customer.id)) {
-      return { status: "forbidden", error: "Only signed-in customers can use sandbox checkout." };
+      return { status: "forbidden", error: `Only signed-in customers can use ${checkoutLabel}.` };
     }
     if (checkout && customer.id !== checkout.customerId) {
       return { status: "forbidden", error: "Your account changed. Reopen the checkout preview to pay." };
     }
-    if (!isNowPaymentsSandboxConfigured()) {
+    if (sandbox && !isNowPaymentsSandboxConfigured()) {
       return { status: "unavailable", error: "Sandbox payments are unavailable." };
     }
 
@@ -57,7 +65,7 @@ export async function createSandboxCheckout(
     if (current.source !== "catproxies" || current.freshness !== "fresh" || !current.catalog) {
       return { status: "catalog_unavailable", error: "A fresh supplier catalog is unavailable. Refresh checkout and try again." };
     }
-    const validated = validatePayableOrderRequest(form, current.catalog);
+    const validated = validatePayableOrderRequest(form, current.catalog, environment);
     if ("error" in validated) {
       return {
         status: "invalid_checkout",
@@ -85,7 +93,7 @@ export async function createSandboxCheckout(
 
     // An order has one payment. Its server-generated ID keeps payment retries stable.
     const payment = await dependencies.createPaymentWithAttempt(database, customer, {
-      environment: "SANDBOX",
+      environment,
       purpose: "ORDER_PAYMENT",
       orderId,
       expectedAmountCents: order.sellingPriceCents,
@@ -96,16 +104,16 @@ export async function createSandboxCheckout(
     if (!attempt) return { status: "unknown", orderId, paymentId };
 
     // The invoice service claims prepared attempts and returns existing outcomes on retries.
-    const invoice = await createPaymentInvoice(database, customer, attempt.id);
+    const invoice = await createPaymentInvoice(database, customer, attempt.id, environment);
     return { ...invoice, orderId, paymentId };
   } catch (error) {
     if (error instanceof PaymentPersistenceError && error.code === "forbidden") {
-      return { status: "forbidden", error: "Only signed-in customers can use sandbox checkout." };
+      return { status: "forbidden", error: `Only signed-in customers can use ${checkoutLabel}.` };
     }
     if (orderId && paymentId) return { status: "unknown", orderId, paymentId };
     if (error instanceof PaymentPersistenceError && error.code === "conflict") {
       return { status: "conflict", error: "This order already has a conflicting payment.", orderId };
     }
-    return { status: "unavailable", error: "Sandbox checkout is temporarily unavailable. Retry this checkout.", orderId };
+    return { status: "unavailable", error: `${sandbox ? "Sandbox checkout" : "Checkout"} is temporarily unavailable. Retry this checkout.`, orderId };
   }
 }

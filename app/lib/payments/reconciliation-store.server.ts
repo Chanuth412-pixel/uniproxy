@@ -1,15 +1,16 @@
 
 import "server-only";
 
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 import type {
   Prisma,
   PrismaClient,
+  PaymentEnvironment,
 } from "../../generated/prisma/client";
 
 import {
-  inspectSandboxPayment,
+  inspectPayment,
 } from "./reconciliation.server";
 
 import {
@@ -19,15 +20,33 @@ import {
 import {
   PaymentPersistenceError,
 } from "./payment-store.server";
+import { isNowPaymentsProductionProcessingEnabled, NowPaymentsError } from "./nowpayments.server";
 
-export async function reconcileSandboxPayment(
+export async function enqueueProductionPaymentRecovery(database: PrismaClient, providerPaymentId: string) {
+  if (!isNowPaymentsProductionProcessingEnabled()) throw new NowPaymentsError("configuration");
+  if (!/^\d{1,40}$/.test(providerPaymentId)) throw new PaymentPersistenceError("invalid_input");
+
+  await database.paymentEvent.create({ data: {
+    environment: "PRODUCTION", source: "RECOVERY", providerPaymentId,
+    payloadHash: createHash("sha256").update(randomUUID()).digest("hex"),
+    payload: { payment_id: providerPaymentId },
+  } });
+}
+
+export function reconcileSandboxPayment(database: PrismaClient, eventId: string) {
+  return reconcilePayment(database, eventId, "SANDBOX");
+}
+
+export async function reconcilePayment(
   database: PrismaClient,
   eventId: string,
+  environment: PaymentEnvironment,
 ) {
   // Contact NOWPayments before opening a database transaction.
-  const result = await inspectSandboxPayment(
+  const result = await inspectPayment(
     database,
     eventId,
+    environment,
   );
 
   return database.$transaction(async (transaction) => {
@@ -38,8 +57,8 @@ export async function reconcileSandboxPayment(
       SELECT "id"
       FROM "PaymentEvent"
       WHERE "id" = ${eventId}::uuid
-        AND "environment" = 'SANDBOX'
-        AND "source" = 'IPN'
+        AND "environment" = ${environment}::"PaymentEnvironment"
+        AND ("source" = 'IPN' OR ("environment" = 'PRODUCTION' AND "source" = 'RECOVERY'))
       FOR UPDATE
     `;
 
@@ -76,6 +95,30 @@ export async function reconcileSandboxPayment(
 
     const observation = result.observation;
 
+    // Serialize observation and settlement decisions on the same payment.
+    await transaction.$queryRaw`SELECT "id" FROM "Payment" WHERE "id" = ${result.paymentId}::uuid FOR UPDATE`;
+
+    if (result.recoverInvoice) {
+      const invoiceId = String(observation.invoice_id);
+      const owner = await transaction.paymentAttempt.findUnique({
+        where: { environment_providerInvoiceId: { environment, providerInvoiceId: invoiceId } },
+        select: { id: true },
+      });
+      const now = new Date();
+      const recovered = owner?.id === result.attemptId || (!owner && (await transaction.paymentAttempt.updateMany({
+        where: { id: result.attemptId, environment, creationStatus: "UNKNOWN", providerInvoiceId: null },
+        data: { creationStatus: "CREATED", providerInvoiceId: invoiceId, invoiceCreatedAt: now,
+          lastReconciledAt: now, nextReconcileAt: null, lastErrorCode: null },
+      })).count === 1);
+      if (!recovered) {
+        const reason = "invoice_recovery_conflict";
+        await transaction.paymentEvent.update({ where: { id: eventId }, data: {
+          processingStatus: "REVIEW_REQUIRED", reasonCode: reason, processedAt: now,
+        } });
+        return { status: "review_required" as const, reason };
+      }
+    }
+
     // Create a JSON-compatible copy of the provider response.
     const payload = JSON.parse(
       JSON.stringify(observation),
@@ -96,7 +139,7 @@ export async function reconcileSandboxPayment(
     await transaction.providerPayment.createMany({
       data: {
         attemptId: result.attemptId,
-        environment: "SANDBOX",
+        environment,
         providerPaymentId: result.providerPaymentId,
         providerStatus: observation.payment_status,
         verificationStatus: "PENDING",
@@ -115,7 +158,7 @@ export async function reconcileSandboxPayment(
       await transaction.providerPayment.findUniqueOrThrow({
         where: {
           environment_providerPaymentId: {
-            environment: "SANDBOX",
+            environment,
             providerPaymentId: result.providerPaymentId,
           },
         },
@@ -145,7 +188,7 @@ export async function reconcileSandboxPayment(
     // Preserve every verified provider observation and surface exceptional ones for review.
     await transaction.paymentEvent.createMany({
       data: {
-        environment: "SANDBOX",
+        environment,
         providerPaymentRecordId: providerPayment.id,
         providerPaymentId: result.providerPaymentId,
         providerInvoiceId: String(observation.invoice_id),
@@ -167,7 +210,7 @@ export async function reconcileSandboxPayment(
       await transaction.paymentEvent.findUniqueOrThrow({
         where: {
           environment_source_payloadHash: {
-            environment: "SANDBOX",
+            environment,
             source: "RECONCILIATION",
             payloadHash,
           },
@@ -181,6 +224,14 @@ export async function reconcileSandboxPayment(
       throw new PaymentPersistenceError("conflict");
     }
 
+    if (event.source === "RECOVERY" && !assessment && observation.payment_status === "finished") {
+      await transaction.paymentEvent.updateMany({
+        where: { id: evidence.id, processingStatus: "REVIEW_REQUIRED",
+          reasonCode: { in: ["provider_lookup_retry_exhausted", "provider_observation_changed"] } },
+        data: { processingStatus: "PENDING", reasonCode: null, processedAt: null, retryCount: 0, retryAfter: null },
+      });
+    }
+
     if (observation.payment_status === "refunded") {
       // Write the same payment row settlement writes. A concurrent settlement must
       // either observe the refund or serialize before this suspension.
@@ -191,7 +242,7 @@ export async function reconcileSandboxPayment(
               AND settled."providerPaymentRecordId" = ${providerPayment.id}::uuid
           ) THEN COALESCE(p."deliverySuspendedAt", GREATEST(CURRENT_TIMESTAMP, p."completedAt"))
           ELSE p."deliverySuspendedAt" END
-        WHERE p."id" = ${result.paymentId}::uuid AND p."environment" = 'SANDBOX' AND p."purpose" = 'ORDER_PAYMENT'
+        WHERE p."id" = ${result.paymentId}::uuid AND p."environment" = ${environment}::"PaymentEnvironment" AND p."purpose" = 'ORDER_PAYMENT'
       `;
     }
 

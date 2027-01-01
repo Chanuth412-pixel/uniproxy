@@ -8,13 +8,13 @@ import { DatacenterAllocation, DatacenterAllocationProvider } from "./datacenter
 
 type CheckoutContext = NonNullable<ReturnType<typeof getCheckoutContext>>;
 
-export function CheckoutQuote({ context, description, children, forOrder = false, forSandbox = false, allocationLocations, reconfirmHref,
+export function CheckoutQuote({ context, description, children, forOrder = false, forPayment = false, allocationLocations, reconfirmHref,
   availabilityAction, availabilityIdempotencyKey }: {
   context: CheckoutContext;
   description: string;
   children: ReactNode;
   forOrder?: boolean;
-  forSandbox?: boolean;
+  forPayment?: boolean;
   allocationLocations?: readonly Location[] | null;
   reconfirmHref?: string;
   availabilityAction?: (
@@ -42,7 +42,7 @@ export function CheckoutQuote({ context, description, children, forOrder = false
           {selectedExtras.map(({ extra, count }) => <div key={extra.id}><dt>{extra.label}</dt>
             <dd>{extra.kind === "quantity" ? count : "Selected"}</dd></div>)}
         </dl>
-        {id === "datacenter" && <DatacenterAllocation forOrder={forOrder} forSandbox={forSandbox}
+        {id === "datacenter" && <DatacenterAllocation forOrder={forOrder} forPayment={forPayment}
           availabilityAction={availabilityAction}
           selection={context.query.toString()} idempotencyKey={availabilityIdempotencyKey} />}
       </section>

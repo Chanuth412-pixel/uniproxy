@@ -95,6 +95,9 @@ test("built preview serves isolated customer and admin dashboards", { timeout: 3
     assert.match(credential.headers.get("cache-control"), /no-store/);
     const callback = await request("/api/payments/nowpayments/sandbox/ipn", { method: "POST", body: "{}" });
     assert.equal(callback.status, 503);
+    const productionCallback = await request("/api/payments/nowpayments/production/ipn", { method: "POST", body: "{}" });
+    assert.equal(productionCallback.status, 503);
+    assert.deepEqual(await productionCallback.json(), { error: "Callback unavailable" });
     await callback.body?.cancel();
   } finally {
     if (child && closed) {

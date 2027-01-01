@@ -4,10 +4,12 @@ import "server-only";
 import type {
   PrismaClient,
   PaymentAttempt,
+  PaymentEnvironment,
 } from "../../generated/prisma/client";
 
 import {
   createNowPaymentsInvoice,
+  getNowPaymentsProductionIpnCallbackUrl,
   getNowPaymentsSandboxIpnCallbackUrl,
   NowPaymentsError,
   type CreateNowPaymentsInvoiceInput,
@@ -144,6 +146,7 @@ function buildInvoiceRequest(
 async function recordFailure(
   database: PrismaClient,
   attemptId: string,
+  environment: PaymentEnvironment,
   error: unknown,
 ): Promise<InvoiceResult> {
   // These errors occur before the external request.
@@ -152,6 +155,7 @@ async function recordFailure(
     (
       error.code === "disabled" ||
       error.code === "configuration" ||
+      error.code === "production_locked" ||
       error.code === "invalid_request"
     );
 
@@ -165,7 +169,7 @@ async function recordFailure(
       const saved = await transitionInvoiceAttempt(
         database,
         attemptId,
-        "SANDBOX",
+        environment,
         {
           from: "REQUESTING",
           to: "REJECTED",
@@ -178,7 +182,7 @@ async function recordFailure(
       await transitionInvoiceAttempt(
         database,
         attemptId,
-        "SANDBOX",
+        environment,
         {
           from: "REQUESTING",
           to: "UNKNOWN",
@@ -198,6 +202,7 @@ export async function createPaymentInvoice(
   database: PrismaClient,
   customer: Customer,
   attemptId: string,
+  environment: PaymentEnvironment = "SANDBOX",
 ): Promise<InvoiceResult> {
   if (
     customer.role !== "CUSTOMER" ||
@@ -210,15 +215,15 @@ export async function createPaymentInvoice(
     throw new PaymentPersistenceError("invalid_input");
   }
 
-  // Only sandbox attempts belonging to this customer.
   const loadAttempt = () =>
     database.paymentAttempt.findFirst({
       where: {
         id: attemptId,
-        environment: "SANDBOX",
+        environment,
         payment: {
           customerId: customer.id,
           customer: { role: "CUSTOMER" },
+          ...(environment === "PRODUCTION" && { purpose: "ORDER_PAYMENT" as const }),
         },
       },
       include: { payment: true, providerPayments: reconciledPaymentProgress },
@@ -248,7 +253,7 @@ export async function createPaymentInvoice(
   const claimed = await transitionInvoiceAttempt(
     database,
     attempt.id,
-    "SANDBOX",
+    environment,
     {
       from: "PREPARED",
       to: "REQUESTING",
@@ -271,11 +276,12 @@ export async function createPaymentInvoice(
 
   try {
     // The database claim finishes before this API request.
-    const ipnCallbackUrl = getNowPaymentsSandboxIpnCallbackUrl();
+    const ipnCallbackUrl = environment === "PRODUCTION"
+      ? getNowPaymentsProductionIpnCallbackUrl() : getNowPaymentsSandboxIpnCallbackUrl();
     const paymentHistoryUrl = new URL("/dashboard/payments", ipnCallbackUrl).href;
     const invoice = await createNowPaymentsInvoice({
       ...request, ipnCallbackUrl, successUrl: paymentHistoryUrl, cancelUrl: paymentHistoryUrl,
-    }, "sandbox");
+    }, environment === "PRODUCTION" ? "production" : "sandbox");
 
     if (!getTrustedInvoiceUrl(invoice.invoice_url)) {
       throw new NowPaymentsError("invalid_response");
@@ -292,7 +298,7 @@ export async function createPaymentInvoice(
     const saved = await transitionInvoiceAttempt(
       database,
       attempt.id,
-      "SANDBOX",
+      environment,
       {
         from: "REQUESTING",
         to: "CREATED",
@@ -310,6 +316,6 @@ export async function createPaymentInvoice(
       invoiceUrl: invoice.invoice_url,
     };
   } catch (error) {
-    return recordFailure(database, attempt.id, error);
+    return recordFailure(database, attempt.id, environment, error);
   }
 }

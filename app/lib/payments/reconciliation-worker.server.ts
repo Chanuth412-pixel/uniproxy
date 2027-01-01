@@ -1,17 +1,17 @@
 
 import "server-only";
 
-import type { PrismaClient } from "../../generated/prisma/client";
+import type { PaymentEnvironment, PrismaClient } from "../../generated/prisma/client";
 
 import {
-  reconcileSandboxPayment,
+  reconcilePayment, reconcileSandboxPayment,
 } from "./reconciliation-store.server";
 
 import {
   PaymentPersistenceError,
 } from "./payment-store.server";
 
-import { NowPaymentsError } from "./nowpayments.server";
+import { isNowPaymentsProductionProcessingEnabled, NowPaymentsError } from "./nowpayments.server";
 import { isCustomerTesting } from "../customer-mode.server";
 
 type BatchCursor = {
@@ -24,24 +24,46 @@ type BatchOptions = {
   cursor?: BatchCursor;
 };
 
-const retryableProviderErrors = new Set(["timeout", "network", "rate_limit", "supplier_error"]);
-const maximumFailures = 6;
+const retryableProviderErrors = new Set(["timeout", "network", "rate_limit", "supplier_error", "invalid_response"]);
+export async function scheduleProviderLookupRetry(
+  database: PrismaClient, environment: PaymentEnvironment, source: "IPN" | "RECOVERY" | "RECONCILIATION",
+  event: { id: string; retryCount: number }, error: unknown,
+) {
+  if (!(error instanceof NowPaymentsError) || (!retryableProviderErrors.has(error.code) && error.status !== 404)) return null;
+  const retryCount = event.retryCount + 1;
+  const exhausted = retryCount >= 6;
+  const backoffSeconds = Math.max(error.code === "rate_limit" ? 120 : 30, 30 * 2 ** event.retryCount);
+  const { count } = await database.paymentEvent.updateMany({
+    where: { id: event.id, environment, source, processingStatus: "PENDING", retryCount: event.retryCount },
+    data: exhausted ? {
+      retryCount, retryAfter: null, processingStatus: "REVIEW_REQUIRED",
+      reasonCode: "provider_lookup_retry_exhausted", processedAt: new Date(),
+    } : { retryCount, retryAfter: new Date(Date.now() + backoffSeconds * 1000) },
+  });
+  return { review: count > 0 && exhausted, scheduled: count > 0 && !exhausted, throttled: error.code === "rate_limit" };
+}
 
-export async function processSandboxReconciliationBatch(
+export function processSandboxReconciliationBatch(
   database: PrismaClient,
   options: BatchOptions = {},
   reconcile = reconcileSandboxPayment,
 ) {
-  const enabled =
-    process.env.NOWPAYMENTS_ENABLED?.trim();
+  return processReconciliationBatch(database, "SANDBOX", options, reconcile);
+}
 
-  const environment = process.env.NOWPAYMENTS_ENVIRONMENT?.trim();
+export async function processReconciliationBatch(
+  database: PrismaClient, environment: PaymentEnvironment, options: BatchOptions = {},
+  reconcile = (db: PrismaClient, id: string) => reconcilePayment(db, id, environment),
+) {
+  const enabled = process.env.NOWPAYMENTS_ENABLED?.trim();
 
   if (enabled !== "true") {
     throw new NowPaymentsError("disabled");
   }
 
-  if (environment !== "sandbox" || !isCustomerTesting()) {
+  if (environment === "SANDBOX"
+    ? process.env.NOWPAYMENTS_ENVIRONMENT?.trim() !== "sandbox" || !isCustomerTesting()
+    : !isNowPaymentsProductionProcessingEnabled()) {
     throw new NowPaymentsError("configuration");
   }
 
@@ -59,8 +81,8 @@ export async function processSandboxReconciliationBatch(
   // Retrieve pending callbacks, oldest first.
   const events = await database.paymentEvent.findMany({
     where: {
-      environment: "SANDBOX",
-      source: "IPN",
+      environment,
+      source: environment === "SANDBOX" ? "IPN" : { in: ["IPN", "RECOVERY"] },
       processingStatus: "PENDING",
       AND: [{ OR: [{ retryAfter: null }, { retryAfter: { lte: new Date() } }] }],
 
@@ -92,6 +114,7 @@ export async function processSandboxReconciliationBatch(
       id: true,
       receivedAt: true,
       retryCount: true,
+      source: true,
     },
   });
 
@@ -103,6 +126,7 @@ export async function processSandboxReconciliationBatch(
     deferred: 0,
     retryScheduled: 0,
     throttled: false,
+    blocked: false,
     failed: 0,
     failedEventIds: [] as string[],
   };
@@ -132,29 +156,31 @@ export async function processSandboxReconciliationBatch(
           break;
       }
     } catch (error) {
-      if (error instanceof NowPaymentsError && retryableProviderErrors.has(error.code)) {
-        const retryCount = event.retryCount + 1;
-        const exhausted = retryCount >= maximumFailures;
-        const backoffSeconds = Math.max(error.code === "rate_limit" ? 120 : 30, 30 * 2 ** event.retryCount);
-        try {
+      try {
+        if (environment === "PRODUCTION" && error instanceof PaymentPersistenceError && error.code === "conflict") {
           const { count } = await database.paymentEvent.updateMany({
-            where: { id: event.id, environment: "SANDBOX", source: "IPN", processingStatus: "PENDING", retryCount: event.retryCount },
-            data: exhausted ? {
-              retryCount, retryAfter: null, processingStatus: "REVIEW_REQUIRED",
-              reasonCode: "provider_lookup_retry_exhausted", processedAt: new Date(),
-            } : { retryCount, retryAfter: new Date(Date.now() + backoffSeconds * 1000) },
+            where: { id: event.id, environment, processingStatus: "PENDING" },
+            data: { processingStatus: "REVIEW_REQUIRED", reasonCode: "provider_identity_conflict", processedAt: new Date() },
           });
-          if (count && exhausted) summary.reviewRequired++;
-          else if (count) summary.retryScheduled++;
-        } catch {
-          summary.failed++;
-          summary.failedEventIds.push(event.id);
+          if (count) summary.reviewRequired++;
+          continue;
         }
-        if (error.code === "rate_limit") { summary.throttled = true; break; }
-        continue;
+        const retry = await scheduleProviderLookupRetry(database, environment, event.source === "RECOVERY" ? "RECOVERY" : "IPN", event, error);
+        if (retry) {
+          if (retry.review) summary.reviewRequired++;
+          if (retry.scheduled) summary.retryScheduled++;
+          if (retry.throttled) { summary.throttled = true; break; }
+          continue;
+        }
+      } catch {
+        // Leave the event pending when retry persistence fails.
       }
       summary.failed++;
       summary.failedEventIds.push(event.id);
+      if (error instanceof NowPaymentsError && (error.code === "authentication" || error.code === "configuration")) {
+        summary.blocked = true;
+        break;
+      }
     }
   }
 
@@ -164,7 +190,7 @@ export async function processSandboxReconciliationBatch(
     ...summary,
 
     nextCursor:
-      !summary.throttled && events.length === limit && lastEvent
+      !summary.throttled && !summary.blocked && events.length === limit && lastEvent
         ? {
             receivedAt: lastEvent.receivedAt,
             id: lastEvent.id,

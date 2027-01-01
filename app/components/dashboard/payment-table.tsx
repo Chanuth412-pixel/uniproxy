@@ -1,7 +1,7 @@
 import { formatTotal } from "../../lib/catalog/pricing";
 import { isSandboxCheckoutEnabled } from "../../lib/orders/sandbox-checkout.server";
 import { getTrustedInvoiceUrl } from "../../lib/payments/invoice-service.server";
-import { isNowPaymentsSandboxConfigured } from "../../lib/payments/nowpayments.server";
+import { isNowPaymentsProductionCheckoutEnabled, isNowPaymentsSandboxConfigured } from "../../lib/payments/nowpayments.server";
 import type { listCustomerOrderPayments } from "../../lib/payments/payment-store.server";
 
 type Payment = Awaited<ReturnType<typeof listCustomerOrderPayments>>[number];
@@ -15,7 +15,8 @@ const invoiceStatuses: Record<Payment["attempts"][number]["creationStatus"], str
 };
 
 export function PaymentTable({ payments, sandbox }: { payments: Payment[]; sandbox: boolean }) {
-  const canResume = sandbox && isSandboxCheckoutEnabled() && isNowPaymentsSandboxConfigured();
+  const canResume = sandbox ? isSandboxCheckoutEnabled() && isNowPaymentsSandboxConfigured() : isNowPaymentsProductionCheckoutEnabled();
+  const resumeLabel = sandbox ? "Resume sandbox payment" : "Resume payment";
 
   return (
     <div className="dash-order-table-wrap" role="region" aria-label="Payment history" tabIndex={0}>
@@ -46,7 +47,7 @@ export function PaymentTable({ payments, sandbox }: { payments: Payment[]; sandb
                 <td>{attempt ? invoiceStatuses[attempt.creationStatus] : "No invoice"}</td>
                 <td><time dateTime={payment.createdAt.toISOString()}>{`${paymentDate.format(payment.createdAt)} UTC`}</time></td>
                 <td>{resumeUrl && <a className="dash-order-link" href={resumeUrl} referrerPolicy="no-referrer"
-                  aria-label={`Resume sandbox payment for ${order.reference}`}>Resume sandbox payment</a>}</td>
+                  aria-label={`${resumeLabel} for ${order.reference}`}>{resumeLabel}</a>}</td>
               </tr>
             );
           })}

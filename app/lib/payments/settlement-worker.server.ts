@@ -3,12 +3,10 @@ import "server-only";
 
 import { isCustomerTesting } from "../customer-mode.server";
 
-import type {
-  PrismaClient,
-} from "../../generated/prisma/client";
+import type { PaymentEnvironment, PrismaClient } from "../../generated/prisma/client";
 
 import {
-  settleSandboxPayment,
+  settlePayment, settleSandboxPayment,
 } from "./settlement.server";
 
 import {
@@ -16,8 +14,9 @@ import {
 } from "./payment-store.server";
 
 import {
-  NowPaymentsError,
+  isNowPaymentsProductionProcessingEnabled, NowPaymentsError,
 } from "./nowpayments.server";
+import { scheduleProviderLookupRetry } from "./reconciliation-worker.server";
 
 type BatchCursor = {
   receivedAt: Date;
@@ -29,23 +28,28 @@ type BatchOptions = {
   cursor?: BatchCursor;
 };
 
-export async function processSandboxSettlementBatch(
+export function processSandboxSettlementBatch(
   database: PrismaClient,
   options: BatchOptions = {},
   settle = settleSandboxPayment,
 ) {
+  return processSettlementBatch(database, "SANDBOX", options, settle);
+}
+
+export async function processSettlementBatch(
+  database: PrismaClient, environment: PaymentEnvironment, options: BatchOptions = {},
+  settle = (db: PrismaClient, id: string) => settlePayment(db, id, environment),
+) {
   const enabled =
     process.env.NOWPAYMENTS_ENABLED?.trim();
 
-  const environment =
-    process.env.NOWPAYMENTS_ENVIRONMENT?.trim();
-
-  // Prevent disabled or production payment processing.
   if (enabled !== "true") {
     throw new NowPaymentsError("disabled");
   }
 
-  if (environment !== "sandbox" || !isCustomerTesting()) {
+  if (environment === "SANDBOX"
+    ? process.env.NOWPAYMENTS_ENVIRONMENT?.trim() !== "sandbox" || !isCustomerTesting()
+    : !isNowPaymentsProductionProcessingEnabled()) {
     throw new NowPaymentsError("configuration");
   }
 
@@ -63,9 +67,10 @@ export async function processSandboxSettlementBatch(
   // Retrieve only potential settlement candidates.
   const events = await database.paymentEvent.findMany({
     where: {
-      environment: "SANDBOX",
+      environment,
       source: "RECONCILIATION",
       processingStatus: "PENDING",
+      AND: [{ OR: [{ retryAfter: null }, { retryAfter: { lte: new Date() } }] }],
 
       payload: {
         path: ["payment_status"],
@@ -74,22 +79,22 @@ export async function processSandboxSettlementBatch(
 
       providerPayment: {
         is: {
-          environment: "SANDBOX",
+          environment,
 
           attempt: {
-            environment: "SANDBOX",
+            environment,
             creationStatus: "CREATED",
 
             payment: {
-              environment: "SANDBOX",
+              environment,
               purpose: "ORDER_PAYMENT",
-              status: "PENDING",
+              status: environment === "SANDBOX" ? "PENDING" : { in: ["PENDING", "SUCCEEDED"] },
 
               order: {
                 is: {
                   mode: "PAYABLE",
-                  status: "AWAITING_PAYMENT",
-                  paymentEnvironment: "SANDBOX",
+                  status: environment === "SANDBOX" ? "AWAITING_PAYMENT" : { in: ["AWAITING_PAYMENT", "PAID"] },
+                  paymentEnvironment: environment,
                 },
               },
             },
@@ -124,6 +129,7 @@ export async function processSandboxSettlementBatch(
     select: {
       id: true,
       receivedAt: true,
+      retryCount: true,
     },
   });
 
@@ -133,6 +139,9 @@ export async function processSandboxSettlementBatch(
     alreadySettled: 0,
     reviewRequired: 0,
     deferred: 0,
+    retryScheduled: 0,
+    throttled: false,
+    blocked: false,
     failed: 0,
     failedEventIds: [] as string[],
     reviewEventIds: [] as string[],
@@ -157,7 +166,7 @@ export async function processSandboxSettlementBatch(
         case "review_required":
         case "unpaid": {
           const { count } = await database.paymentEvent.updateMany({
-            where: { id: event.id, environment: "SANDBOX", source: "RECONCILIATION", processingStatus: "PENDING" },
+            where: { id: event.id, environment, source: "RECONCILIATION", processingStatus: "PENDING" },
             data: { processingStatus: "REVIEW_REQUIRED", reasonCode: result.reason, processedAt: new Date() },
           });
           if (count) {
@@ -171,10 +180,27 @@ export async function processSandboxSettlementBatch(
           summary.deferred++;
           break;
       }
-    } catch {
-      // A failed settlement must not stop the batch.
+    } catch (error) {
+      try {
+        const retry = await scheduleProviderLookupRetry(database, environment, "RECONCILIATION", event, error);
+        if (retry) {
+          if (retry.review) {
+            summary.reviewRequired++;
+            summary.reviewEventIds.push(event.id);
+          }
+          if (retry.scheduled) summary.retryScheduled++;
+          if (retry.throttled) { summary.throttled = true; break; }
+          continue;
+        }
+      } catch {
+        // Leave the event pending when retry persistence fails.
+      }
       summary.failed++;
       summary.failedEventIds.push(event.id);
+      if (error instanceof NowPaymentsError && (error.code === "authentication" || error.code === "configuration")) {
+        summary.blocked = true;
+        break;
+      }
     }
   }
 
@@ -184,7 +210,7 @@ export async function processSandboxSettlementBatch(
     ...summary,
 
     nextCursor:
-      events.length === limit && lastEvent
+      !summary.throttled && !summary.blocked && events.length === limit && lastEvent
         ? {
             receivedAt: lastEvent.receivedAt,
             id: lastEvent.id,

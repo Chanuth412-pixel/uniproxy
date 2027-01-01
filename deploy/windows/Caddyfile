@@ -3,7 +3,7 @@ preview.example.com {
 	@previewProtected {
 		not {
 			method POST
-			path /api/payments/nowpayments/sandbox/ipn
+			path /api/payments/nowpayments/sandbox/ipn /api/payments/nowpayments/production/ipn
 		}
 	}
 	route {

@@ -40,7 +40,8 @@ function hasValidPaymentShape(value: unknown): value is Record<string, unknown> 
       || value[field] === null || isPaymentIdentifier(value[field]))) {
     return false;
   }
-  return monetaryFields.every((field) => !Object.prototype.hasOwnProperty.call(value, field) || isMonetaryValue(value[field]))
+  return monetaryFields.every((field) => !Object.prototype.hasOwnProperty.call(value, field)
+    || (field !== "price_amount" && value[field] === null) || isMonetaryValue(value[field]))
     && (!Object.prototype.hasOwnProperty.call(value, "payment_extra_ids")
       || (Array.isArray(value.payment_extra_ids) && value.payment_extra_ids.every(isPaymentIdentifier)));
 }

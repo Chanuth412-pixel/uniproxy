@@ -53,9 +53,9 @@ export function useDatacenterAllocationReady() {
   return useContext(DatacenterAllocationContext)?.ready ?? true;
 }
 
-export function DatacenterAllocation({ forOrder = false, forSandbox = false, availabilityAction, selection, idempotencyKey }: {
+export function DatacenterAllocation({ forOrder = false, forPayment = false, availabilityAction, selection, idempotencyKey }: {
   forOrder?: boolean;
-  forSandbox?: boolean;
+  forPayment?: boolean;
   availabilityAction?: AvailabilityAction;
   selection?: string;
   idempotencyKey?: string;
@@ -96,7 +96,7 @@ export function DatacenterAllocation({ forOrder = false, forSandbox = false, ava
       <p>Allocate {count.toLocaleString("en-US")} IPs across the available countries.</p>
       <div className="allocation-fields">
         {locations.map(({ id, label, available }) => (
-          <label key={id}><span>{label}{available !== undefined && <small> · {available.toLocaleString("en-US")} available</small>}</span><input name={forOrder || forSandbox || availabilityAction ? `allocation.${id}` : undefined}
+          <label key={id}><span>{label}{available !== undefined && <small> · {available.toLocaleString("en-US")} available</small>}</span><input name={forOrder || forPayment || availabilityAction ? `allocation.${id}` : undefined}
             type="number" min={0} max={available === undefined ? count : Math.min(count, available)} step={1} value={allocations[id] ?? ""}
             placeholder="0" aria-invalid={remaining < 0 || (available !== undefined && (allocations[id] ?? 0) > available)}
             onChange={(event) => {
@@ -109,7 +109,7 @@ export function DatacenterAllocation({ forOrder = false, forSandbox = false, ava
       <p className="allocation-status" data-invalid={remaining < 0 || exceedsStock} role="status">{status}</p>
       {availabilityAction && totalAvailable >= count && (
         <>
-          <button className="button button--secondary" type="submit" formAction={forSandbox ? submitAvailability : undefined}
+          <button className="button button--secondary" type="submit" formAction={forPayment ? submitAvailability : undefined}
             disabled={pending || formStatus.pending || !ready}>
             {pending ? "Checking availability…" : "Check current availability"}
           </button>
@@ -119,7 +119,7 @@ export function DatacenterAllocation({ forOrder = false, forSandbox = false, ava
     </fieldset>
   );
 
-  if (!availabilityAction || forSandbox) return contents;
+  if (!availabilityAction || forPayment) return contents;
   return (
     <form action={submitAvailability}>
       <input type="hidden" name="selection" value={selection ?? ""} />

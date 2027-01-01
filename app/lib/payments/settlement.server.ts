@@ -4,6 +4,7 @@ import "server-only";
 import type {
   Prisma,
   PrismaClient,
+  PaymentEnvironment,
 } from "../../generated/prisma/client";
 
 import {
@@ -64,20 +65,25 @@ function priceMatches(
   return cents === BigInt(expectedCents);
 }
 
-export async function settleSandboxPayment(
+export function settleSandboxPayment(database: PrismaClient, eventId: string) {
+  return settlePayment(database, eventId, "SANDBOX");
+}
+
+export async function settlePayment(
   database: PrismaClient,
   eventId: string,
+  environment: PaymentEnvironment,
 ) {
   if (!uuidPattern.test(eventId)) {
     throw new PaymentPersistenceError("invalid_input");
   }
 
-  // Only accept stored sandbox reconciliation evidence.
+  // Only accept stored reconciliation evidence from the selected environment.
   const existingEvent =
     await database.paymentEvent.findFirst({
       where: {
         id: eventId,
-        environment: "SANDBOX",
+        environment,
         source: "RECONCILIATION",
       },
     });
@@ -89,10 +95,18 @@ export async function settleSandboxPayment(
   // Obtain a fresh observation before opening the transaction.
   const observation = await getNowPaymentsPaymentStatus(
     existingEvent.providerPaymentId,
-    "sandbox",
+    environment === "SANDBOX" ? "sandbox" : "production",
   );
 
   return database.$transaction(async (tx) => {
+    if (environment === "PRODUCTION") {
+      // Keep the provider count, refund check and settlement on the same payment lock as reconciliation.
+      await tx.$queryRaw`SELECT p."id" FROM "Payment" p
+        JOIN "PaymentAttempt" a ON a."paymentId" = p."id"
+        JOIN "ProviderPayment" pp ON pp."attemptId" = a."id"
+        JOIN "PaymentEvent" e ON e."providerPaymentRecordId" = pp."id"
+        WHERE e."id" = ${eventId}::uuid AND p."environment" = 'PRODUCTION' FOR UPDATE OF p`;
+    }
     const event = await tx.paymentEvent.findUniqueOrThrow({
       where: { id: eventId },
 
@@ -130,13 +144,13 @@ export async function settleSandboxPayment(
       return review("not_payable_order");
     }
 
-    // Ensure all records belong to the sandbox environment.
+    // Ensure all records belong to the selected environment.
     if (
-      event.environment !== "SANDBOX" ||
-      provider.environment !== "SANDBOX" ||
-      attempt.environment !== "SANDBOX" ||
-      payment.environment !== "SANDBOX" ||
-      order.paymentEnvironment !== "SANDBOX"
+      event.environment !== environment ||
+      provider.environment !== environment ||
+      attempt.environment !== environment ||
+      payment.environment !== environment ||
+      order.paymentEnvironment !== environment
     ) {
       return review("environment_mismatch");
     }
@@ -245,7 +259,7 @@ export async function settleSandboxPayment(
     }
 
     const recordedRefund = await tx.paymentEvent.count({ where: {
-      environment: "SANDBOX", source: "RECONCILIATION", providerPaymentRecordId: provider.id,
+      environment, source: "RECONCILIATION", providerPaymentRecordId: provider.id,
       payload: { path: ["payment_status"], equals: "refunded" },
     } });
     if (recordedRefund) return review("refunded_payment");
@@ -274,7 +288,7 @@ export async function settleSandboxPayment(
     // Multiple provider payments require manual review.
     const providerCount = await tx.providerPayment.count({
       where: {
-        environment: "SANDBOX",
+        environment,
         attempt: { paymentId: payment.id },
       },
     });
@@ -329,31 +343,29 @@ export async function settleSandboxPayment(
       },
     });
 
-    // 5. Queue simulated fulfillment.
-// This must remain inside the settlement transaction.
-
-await enqueueSandboxFulfillment(tx, {
-  orderId: order.id,
-  paymentId: payment.id,
-  settlementEventId: event.id,
-
-  purchaseSnapshot: {
-    supplierPackageId: order.supplierPackageId,
-    packageId: order.packageId,
-    productType: order.productType,
-    configuration: order.configuration,
-    durationDays: order.durationDays,
-    bandwidthGb: order.bandwidthGb,
-    ipQuantity: order.ipQuantity,
-    countryAllocation: order.countryAllocation,
-    addOns: order.addOns,
-    catalogBasePriceCents: order.catalogBasePriceCents,
-    markupPercent: order.markupPercent.toString(),
-    sellingPriceCents: order.sellingPriceCents,
-    currency: order.currency,
-    pricingSource: order.pricingSource,
-  },
-});
+    if (environment === "SANDBOX") {
+      await enqueueSandboxFulfillment(tx, {
+        orderId: order.id,
+        paymentId: payment.id,
+        settlementEventId: event.id,
+        purchaseSnapshot: {
+          supplierPackageId: order.supplierPackageId,
+          packageId: order.packageId,
+          productType: order.productType,
+          configuration: order.configuration,
+          durationDays: order.durationDays,
+          bandwidthGb: order.bandwidthGb,
+          ipQuantity: order.ipQuantity,
+          countryAllocation: order.countryAllocation,
+          addOns: order.addOns,
+          catalogBasePriceCents: order.catalogBasePriceCents,
+          markupPercent: order.markupPercent.toString(),
+          sellingPriceCents: order.sellingPriceCents,
+          currency: order.currency,
+          pricingSource: order.pricingSource,
+        },
+      });
+    }
 
     return {
       status: "settled" as const,
@@ -361,6 +373,6 @@ await enqueueSandboxFulfillment(tx, {
       orderId: order.id,
     };
   }, {
-    isolationLevel: "Serializable",
+    isolationLevel: environment === "PRODUCTION" ? "ReadCommitted" : "Serializable",
   });
 }

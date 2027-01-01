@@ -38,7 +38,7 @@ Phase 5.3 adds customer-owned payment obligations, invoice attempts, provider pa
 
 The migration is prepared at `prisma/migrations/20261202000000_add_payment_persistence/migration.sql`. Apply it through `npm run db:migrate` against the intended database, then regenerate the Prisma client with `npm run db:generate` before type checking. The migration includes SQL triggers, checks and a partial unique index that must be retained when changing the schema.
 
-The sandbox flow supports hosted invoice delivery, verified callback reconciliation, settlement and simulated fulfillment. Enable the optional server-only keyring to issue sandbox credential attachments. Wallet accounting and live supplier purchasing are outside the sandbox flow.
+The sandbox flow supports hosted invoices, verified callbacks, settlement and simulated fulfillment. Production uses separate credentials and an explicitly enabled checkout and worker. Follow the [production RDP runbook](docs/RDP_DEPLOYMENT.md#stage-production-payments-with-checkout-disabled) to stage and verify the release with payment processing and checkout disabled.
 
 See [database setup](docs/DATABASE.md), [payment integration](docs/PAYMENT_INTEGRATION.md), [testing](docs/TESTING.md) and [development status](docs/DEVELOPMENT_STATUS.md).
 

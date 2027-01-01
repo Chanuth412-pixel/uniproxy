@@ -140,11 +140,15 @@ type AttemptTransition =
   | { from: "REQUESTING" | "UNKNOWN"; to: "REJECTED"; errorCode: string }
   | { from: "REQUESTING" | "UNKNOWN"; to: "CREATED"; invoice: NowPaymentsInvoice };
 
-export function markInterruptedSandboxInvoices(database: PrismaClient, now = new Date()) {
+export function markInterruptedInvoices(database: PrismaClient, environment: PaymentEnvironment, now = new Date()) {
   return database.paymentAttempt.updateMany({
-    where: { environment: "SANDBOX", creationStatus: "REQUESTING", requestStartedAt: { lte: new Date(now.getTime() - 5 * 60_000) } },
+    where: { environment, creationStatus: "REQUESTING", requestStartedAt: { lte: new Date(now.getTime() - 5 * 60_000) } },
     data: { creationStatus: "UNKNOWN", lastErrorCode: "dispatch_interrupted", nextReconcileAt: now },
   });
+}
+
+export function markInterruptedSandboxInvoices(database: PrismaClient, now = new Date()) {
+  return markInterruptedInvoices(database, "SANDBOX", now);
 }
 
 export async function transitionInvoiceAttempt(database: PrismaClient, attemptId: string, environment: PaymentEnvironment,

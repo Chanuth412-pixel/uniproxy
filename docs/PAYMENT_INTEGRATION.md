@@ -1,100 +1,40 @@
-# Payment integration
+# NOWPayments integration
 
-## Phase 5.3 foundation
+UniProxy uses hosted invoices for authenticated IPv6 and Datacenter order payments. The server freezes the confirmed USD quote in integer cents, checks fresh supplier pricing and checks Datacenter stock before creating a payable order. One order has one payment obligation. A repeated submission with the same checkout key uses the existing order and invoice attempt. An atomic claim prevents concurrent invoice creation for the same attempt. Payment History can reopen an existing pending invoice while checkout is enabled.
 
-The server-only repository is `app/lib/payments/payment-store.server.ts`. It persists customer payment obligations, invoice creation attempts, provider payment observations and signature-verified callback events.
+## Production configuration
 
-The supported purposes are WALLET_DEPOSIT and ORDER_PAYMENT. A wallet deposit has no order relation. An order payment requires a newly created PAYABLE order with matching ownership, USD amount and environment. Existing test orders retain their immutable TEST classification.
-
-Expected USD amounts use positive integer cents with PostgreSQL INTEGER bounds. Provider IDs use strings. Crypto values remain in JSON observations in the representation supplied by the validated provider client. Future settlement verification must perform exact monetary validation before granting value.
-
-## Repository entry points
-
-| Function | Contract |
+| Setting | Value or purpose |
 | --- | --- |
-| createPaymentWithAttempt | Takes the customer returned by server authentication and a server-calculated amount. Creates the obligation and initial attempt in one transaction. Reuses an equal idempotent submission and rejects changed fingerprints. |
-| preparePaymentAttempt | Locks the owned payment, deduplicates attempt submissions and allocates the next attempt number. Requires a pending obligation and confirmed rejection of all earlier invoice attempts. |
-| transitionInvoiceAttempt | Atomically compares the expected creation status and environment before applying a transition. Returns false if another caller already changed the state. Validates invoice USD price and HTTPS URL before recording a created invoice. |
-| findCustomerPayment / listCustomerPayments | Scope reads to authenticated customer and environment. List retrieval returns the latest 50 records. Customer projections omit raw provider payloads and request fingerprints. |
-| recordProviderPayment | Requires validated server-side observation and matching invoice ID and attempt reference. Inserts or returns the existing provider identity without overwriting a newer observation. |
-| recordVerifiedPaymentIpn | Verifies the signature, canonicalizes the JSON and inserts a deduplicated pending event. Unmatched callbacks can be retained before invoice response persistence. |
+| `NOWPAYMENTS_PRODUCTION_API_KEY` | Dedicated production API key scoped to the approved NOWPayments account. |
+| `NOWPAYMENTS_PRODUCTION_IPN_SECRET` | Matching production callback signing secret. Use separate credentials in sandbox and production. |
+| `NOWPAYMENTS_PRODUCTION_IPN_CALLBACK_URL` | `https://<public-production-host>/api/payments/nowpayments/production/ipn`. Use the exact HTTPS path on port 443. |
+| `NOWPAYMENTS_REQUEST_TIMEOUT_MS` | Optional request deadline. Defaults to `10000` milliseconds. |
+| `UNIPROXY_CUSTOMER_MODE` | Set explicitly to `live` on the production host. |
+| `NOWPAYMENTS_ENVIRONMENT` | Set to `production` on the production host. |
+| `NOWPAYMENTS_ENABLED` | Keep `false` while staging. `true` enables production IPN reception and worker processing with valid production configuration. |
+| `UNIPROXY_PRODUCTION_CHECKOUT_ENABLED` | Keep `false` until approved. `true` allows production invoices to be created and reopened when production processing is enabled. |
+| `UNIPROXY_SANDBOX_CHECKOUT_ENABLED` | Keep `false` on the live host. |
 
-Customer repository arguments must originate from `requireUser()` and require the CUSTOMER role. Creation additionally checks the persisted user role. Provider persistence functions are trusted server operations. Future routes must enforce their own authentication boundary before calling them. Amounts, environments, customer IDs and provider IDs must be resolved from trusted server data.
+The host also needs the existing restricted `DATABASE_URL`, server-side `CATPROXIES_API_KEY`, `UNIPROXY_CATALOG_SOURCE=catproxies`, `CATPROXIES_SELLING_PRICE_POLICY=listed-price-provisional`, and `PROXY_MARKUP_PERCENT=12` for the current checkout. Keep `AUTH_CLIENT_IP_HEADER=x-real-ip` and `AUTH_TRUSTED_PROXY_KEY` aligned with the deployed Caddy configuration. Qualify the selling basis before accepting funds. The integration uses the hosted invoice and individual payment-status endpoints with the API key. No merchant login password, bearer token or payout key is needed in UniProxy. Configure the settlement destination or custody setup in the merchant dashboard. [NOWPayments API](https://nowpayments.zendesk.com/hc/en-us/articles/21345824322717-API-and-endpoint-description)
 
-## Invoice creation state
+`npm.cmd run payments:production:check` reports configuration problems by environment variable name and both production enablement states. It performs no provider or database requests. Test DNS, TLS and routing separately.
 
-The initial attempt is PREPARED. A caller claims it with PREPARED to REQUESTING before dispatching any future provider request. A confirmed response moves REQUESTING to CREATED. A confirmed rejection moves it to REJECTED. Timeouts, network failures, malformed success responses and uncertain server failures move it to UNKNOWN.
+## Verification and settlement
 
-A future reconciliation worker may resolve UNKNOWN to CREATED or REJECTED using provider evidence. A timed-out REQUESTING record also needs reconciliation. Rejection must establish that the request created no invoice. A local timeout cannot establish rejection. Existing invoice creation and request-start timestamps are immutable.
+- An IPN must pass the bounded request parser and the NOWPayments HMAC-SHA512 signature check before PostgreSQL accepts it. The callback is deduplicated by environment and canonical payload. A valid callback queues work. The browser return URL opens Payment History and has no settlement authority. [NOWPayments IPN guide](https://nowpayments.zendesk.com/hc/en-us/articles/21395546303389-IPN-and-how-to-setup)
+- The worker obtains authoritative payment details using the matching environment's API key. It matches the provider payment ID, invoice ID, attempt reference, currency and exact USD quote. Before recording settlement, it checks fresh provider evidence again and requires a single `finished` payment with a positive, exact crypto amount in the payment currency. Partial, under, over, related and additional payments go to review. Disable NOWPayments automatic wrong-asset processing for this policy and confirm the account's fee and minimum-payment settings. [NOWPayments API integration guide](https://nowpayments.io/blog/nowpayments-api-explained-customize-your-payment-gateway)
+- The PostgreSQL transaction locks the production payment, records settlement evidence and marks the associated order paid. Duplicate deliveries and subsequent deposits cannot mark the order paid twice. A confirmed refund of the settled provider payment records a delivery suspension and creates a review. Production settlement records receipt for the order. Supplier purchases, credential delivery, refunds and movement of funds from NOWPayments require separate operations.
+- Sandbox settlement queues simulated fulfillment. Production paid orders with no recorded delivery appear on the live administrator page. Keep checkout closed until the owner approves how those orders will be fulfilled or refunded.
 
-The request snapshot stores integer cents, invoice options and the unique attempt reference sent as `order_id`. At dispatch, the invoice service reads the server-configured sandbox endpoint and sends it as `ipn_callback_url`.
+## Failure recovery
 
-The current provider client supports status lookup by payment ID. Lookup by internal reference or invoice ID is unavailable in this client. An uncertain invoice request must await a correlated callback or verified operator/provider reconciliation. A new submission must not silently create a replacement invoice.
+- Invoice requests advance from `PREPARED` to `REQUESTING` before dispatch. A validated response becomes `CREATED`. Failures known to precede dispatch become `REJECTED`. Timeouts, ambiguous provider responses and interrupted requests are held as `UNKNOWN`. A worker moves requests that have remained in `REQUESTING` for five minutes to `UNKNOWN`. Timeouts never authorize a replacement invoice.
+- A matching signed callback or an operator-queued lookup can recover an unknown production invoice if NOWPayments returns a payment ID, the saved attempt reference, invoice ID and expected USD price. The recovered attempt records the invoice ID. If the original response was lost, its checkout link remains unavailable. When there is no provider payment ID, use the merchant dashboard or NOWPayments support to locate the invoice by the saved attempt reference. Leave it under review until the provider can establish the outcome.
+- Provider timeouts, network failures, upstream server errors, rate limits and missing payment lookups use persisted, bounded retries. The worker pauses the current scan on rate limiting and sends an event to review after six transient failures. An operator lookup can retry settlement evidence that exhausted transient retries. Configuration and database failures remain pending for operator intervention and a later worker pass.
+- For missed IPNs, match the merchant Dashboard Payments entry to the stored invoice and attempt reference. On the authorized host, queue the numeric NOWPayments **payment ID** with `npm.cmd run payments:reconcile -- --recover-production <payment-id>`. The command persists a lookup job. The payment worker independently verifies the provider's result and applies the standard settlement rules. Compare `/admin` and the merchant dashboard on the agreed schedule, including when a payment has no callback. [NOWPayments payment history](https://nowpayments.io/help/dashboard/how-to-view-past-payments-and-purchases)
 
-## Callbacks and reconciliation
-
-Signature verification authenticates the payload before persistence. The existing verifier and repository share recursive key canonicalization. Event deduplication is scoped by environment and source, so reordered object keys produce the same event. Duplicate delivery returns the existing event with its original received timestamp.
-
-The inbox retains out-of-order observations. Events start PENDING with no provider-record association. Future processing must check the attempt reference, invoice ID, payment ID, environment, expected USD price and received value before linking and settling. The composite foreign key additionally prevents incorrect environment or provider payment ID links.
-
-Payment status, invoice creation status, provider status and provider verification status are separate. A recorded finished callback does not change the obligation's status. Future settlement must serialize on the payment, record its unique financial effect and maintain durable completion history. Supplier fulfillment should claim a funded order independently after payment verification commits.
-
-## Environment configuration
-
-Each record stores SANDBOX or PRODUCTION. Composite foreign keys prevent cross-environment relationships. Provider identifier uniqueness includes environment. Internal references are globally unique.
-
-The API client is server-only and disabled by default. Sandbox reconciliation matches stored records to the sandbox API configuration. The sandbox callback route checks the selected environment and verifies each request with the sandbox signing secret.
-
-## Production preparation
-
-Run `npm run payments:production:check` with synthetic configuration to validate the dedicated API key, IPN signing secret and reserved HTTPS callback path `/api/payments/nowpayments/production/ipn`. The command prints field identifiers and the invoice lock status. It performs no provider requests or database operations. The callback path is reserved for a future receiver.
-
-The payment client refuses production invoice creation even when production credentials and environment settings are supplied. Checkout, callback processing and settlement run in the sandbox environment. Before a future release can enable production, confirm supplier acquisition and tax costs, fee and refund policies, provider recovery by payment reference, and exact settlement values. Add a separately configured production callback, independent settlement tests and a reviewed enablement procedure. Keep the production credentials out of sandbox fixtures.
-
-## Remaining decisions
-
-The business model, fee treatment, partial-payment policy, additional-payment handling, refund accounting and provider-supported recovery of lost invoice responses need review before activation. Wallet ledger entries and supplier purchases are subsequent work. The current live supplier catalog uses provisional listed-price pricing, as described in the README.
-
-## Invoice Creation Service — Phase 5.4
-
-Implemented in `app/lib/payments/invoice-service.server.ts`.
-
-The invoice service connects the payment persistence layer to the NOWPayments API client.
-
-### Responsibilities
-
-- Validate customer ownership.
-- Retrieve an existing prepared payment attempt.
-- Construct invoices using stored payment amounts.
-- Prevent duplicate invoice creation through atomic state transitions.
-- Validate and persist invoice responses.
-- Return existing invoices for repeated requests.
-- Block automatic retries when invoice creation outcomes are uncertain.
-- Restrict invoice creation to the sandbox environment.
-
-### Verification
-
-Run `npm.cmd run test:payments:invoice`.
-
-Automated tests cover callback configuration, invoice creation, concurrency, network failures, amount validation, URL validation, environment isolation, customer ownership and completed payments.
-
-### Current limitations
-
-- No wallet accounting.
-- No live provider verification yet.
-- Production invoice creation and supplier purchasing remain disabled.
-
-## Reconciliation Worker
-
-The reconciliation worker retrieves pending sandbox IPN events from PostgreSQL and processes them using the existing reconciliation service.
-
-It supports bounded batch sizes, cursor-based pagination, environment isolation and individual event failure handling.
-
-The worker does not settle payments or change customer balances.
-
-Run its automated tests using `npm.cmd run test:payments:worker`.
-
-Transient provider lookups retry on subsequent runs. Each callback keeps its attempt count and next eligible lookup in PostgreSQL. A rate limit ends the current scan, and six transient failures move the event to administrator review. Run the bounded command on an operator-managed schedule on the isolated acceptance host. The administrator queue shows pending count and oldest receipt time.
+Use `npm.cmd run payments:reconcile -- --dry-run-production` to inspect queue counts without querying NOWPayments or updating records. For exact staging and authorized operation commands, see the [production RDP runbook](RDP_DEPLOYMENT.md#stage-production-payments-with-checkout-disabled).
 
 ## Manual sandbox checkout and IPN verification
 

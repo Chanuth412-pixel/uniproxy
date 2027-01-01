@@ -1,7 +1,7 @@
 
 import "server-only";
 
-import type { PrismaClient } from "../../generated/prisma/client";
+import type { PaymentEnvironment, PrismaClient } from "../../generated/prisma/client";
 
 import {
   getNowPaymentsPaymentStatus,
@@ -48,9 +48,14 @@ function review(reason: string) {
   };
 }
 
-export async function inspectSandboxPayment(
+export function inspectSandboxPayment(database: PrismaClient, eventId: string) {
+  return inspectPayment(database, eventId, "SANDBOX");
+}
+
+export async function inspectPayment(
   database: PrismaClient,
   eventId: string,
+  environment: PaymentEnvironment,
 ) {
   if (!uuidPattern.test(eventId)) {
     throw new PaymentPersistenceError("invalid_input");
@@ -60,8 +65,8 @@ export async function inspectSandboxPayment(
   const event = await database.paymentEvent.findFirst({
     where: {
       id: eventId,
-      environment: "SANDBOX",
-      source: "IPN",
+      environment,
+      source: environment === "SANDBOX" ? "IPN" : { in: ["IPN", "RECOVERY"] },
     },
   });
 
@@ -72,7 +77,7 @@ export async function inspectSandboxPayment(
   // Independently retrieve the payment from NOWPayments.
   const observation = await getNowPaymentsPaymentStatus(
     event.providerPaymentId,
-    "sandbox",
+    environment === "SANDBOX" ? "sandbox" : "production",
   );
 
   // Ensure the provider returned the requested payment.
@@ -108,7 +113,7 @@ export async function inspectSandboxPayment(
   // Match the provider response to a known local invoice.
   const attempt = await database.paymentAttempt.findFirst({
     where: {
-      environment: "SANDBOX",
+      environment,
       reference: observation.order_id,
     },
     include: {
@@ -123,7 +128,10 @@ export async function inspectSandboxPayment(
     return { status: "deferred" as const, reason: "invoice_persistence_pending" };
   }
 
-  if (attempt.creationStatus !== "CREATED" || attempt.providerInvoiceId !== String(observation.invoice_id)) {
+  const recoverInvoice = environment === "PRODUCTION" && attempt.creationStatus === "UNKNOWN"
+    && attempt.payment.purpose === "ORDER_PAYMENT" && attempt.providerInvoiceId === null;
+
+  if (!recoverInvoice && (attempt.creationStatus !== "CREATED" || attempt.providerInvoiceId !== String(observation.invoice_id))) {
     return review("invoice_not_found");
   }
 
@@ -149,6 +157,7 @@ export async function inspectSandboxPayment(
     status: "matched" as const,
     paymentId: attempt.paymentId,
     attemptId: attempt.id,
+    recoverInvoice,
     providerPaymentId: event.providerPaymentId,
     providerStatus: observation.payment_status,
     observation,

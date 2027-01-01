@@ -100,8 +100,8 @@ export function assessPaymentForSettlement(
   }
 
   if (
-    observation.payment_extra_ids &&
-    observation.payment_extra_ids.length > 0
+    observation.parent_payment_id != null ||
+    (observation.payment_extra_ids && observation.payment_extra_ids.length > 0)
   ) {
     return review("multiple_payments");
   }

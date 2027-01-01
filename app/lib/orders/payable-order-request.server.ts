@@ -2,6 +2,7 @@
 import "server-only";
 
 import type { Catalog } from "../catalog/catalog.server";
+import type { PaymentEnvironment } from "../../generated/prisma/client";
 
 import { meetsMinimum, priceWithMarkup } from "../catalog/pricing";
 import { getCatProxiesListedPriceBasisCents } from "../supplier/catalog-mapping.server";
@@ -16,6 +17,7 @@ const payableMarkupPercent = 12;
 export function validatePayableOrderRequest(
   form: FormData,
   catalog: Catalog<"CATPROXIES_STORE">,
+  environment: PaymentEnvironment = "SANDBOX",
 ) {
   const request = readOrderRequest(form, "supplier");
 
@@ -97,7 +99,7 @@ export function validatePayableOrderRequest(
       supplierPackageId: pricing.supplierPackageId,
       mode: "PAYABLE",
       status: "AWAITING_PAYMENT",
-      paymentEnvironment: "SANDBOX",
+      paymentEnvironment: environment,
       pricingSource: "CATPROXIES_LISTED_PRICE",
     } as const,
   };

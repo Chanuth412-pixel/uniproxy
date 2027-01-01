@@ -1,5 +1,7 @@
 # Testing
 
+The production payment regression uses a disposable PostgreSQL database at `127.0.0.1:5433/uniproxy_production_test`. Apply all migrations there, set `PRODUCTION_PAYMENT_TEST_DATABASE_URL` to its connection URL, and run `npm.cmd run test:payments:production:db`. The test uses synthetic credentials, replaces all provider HTTP traffic, and checks concurrent checkout, signed callback deduplication, settlement, late payments, refund suspension, retry backoff and recovery of a lost invoice response. Use a disposable database because successful settlement records are protected by database triggers.
+
 The project uses Node's test runner and tsx. `tests/tsconfig.orders.json` maps the server-only marker to Next.js's empty server implementation for isolated tests.
 
 ## Payment persistence

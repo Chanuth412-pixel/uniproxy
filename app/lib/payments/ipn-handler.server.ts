@@ -1,14 +1,19 @@
 ﻿import "server-only";
 
-import type { PrismaClient } from "../../generated/prisma/client";
+import type { PaymentEnvironment, PrismaClient } from "../../generated/prisma/client";
 import { BodyTooLargeError, readBoundedUtf8 } from "../http/body.server";
 import { readNowPaymentsIpnSignature } from "./ipn-signature.server";
 import { recordVerifiedPaymentIpn, PaymentPersistenceError } from "./payment-store.server";
 
 const MAX_BODY_SIZE = 64 * 1024;
 
-export async function receiveSandboxIpn(
+export function receiveSandboxIpn(database: PrismaClient, request: Request, secret: string, deadline?: AbortSignal) {
+  return receiveNowPaymentsIpn(database, "SANDBOX", request, secret, deadline);
+}
+
+export async function receiveNowPaymentsIpn(
   database: PrismaClient,
+  environment: PaymentEnvironment,
   request: Request,
   secret: string,
   deadline = AbortSignal.timeout(5_000),
@@ -46,7 +51,7 @@ export async function receiveSandboxIpn(
   }
 
   try {
-    await recordVerifiedPaymentIpn(database, "SANDBOX", rawPayload, request.headers, secret);
+    await recordVerifiedPaymentIpn(database, environment, rawPayload, request.headers, secret);
     return Response.json({ received: true }, { status: 200 });
   } catch (error) {
     if (error instanceof PaymentPersistenceError && error.code === "invalid_signature") {

@@ -10,6 +10,7 @@ const { createNowPaymentsInvoice, getNowPaymentsPaymentStatus, inspectNowPayment
 const { verifyNowPaymentsIpnSignature } = loadModule("../app/lib/payments/ipn-signature.server.ts");
 const sandboxKey = "sandbox-test-key";
 const productionKey = "production-test-key";
+const productionCallback = "https://merchant.example.test/api/payments/nowpayments/production/ipn";
 const ipnSecret = "unit-test-ipn-secret";
 
 function configure(context, overrides = {}) {
@@ -210,12 +211,16 @@ test("rejects malformed JSON and malformed invoice or status responses", async (
 });
 
 test("isolates sandbox and production URLs and credentials", async (context) => {
-  configure(context);
+  configure(context, {
+    UNIPROXY_CUSTOMER_MODE: "live", UNIPROXY_PRODUCTION_CHECKOUT_ENABLED: "false",
+    NOWPAYMENTS_PRODUCTION_IPN_SECRET: "synthetic-production-secret", NOWPAYMENTS_PRODUCTION_IPN_CALLBACK_URL: productionCallback,
+  });
   const fetchMock = context.mock.method(globalThis, "fetch", async () => Response.json(paymentResponse()));
 
   await getNowPaymentsPaymentStatus("sandbox-payment");
   process.env.NOWPAYMENTS_ENVIRONMENT = "production";
-  await getNowPaymentsPaymentStatus("production-payment");
+  await assert.rejects(getNowPaymentsPaymentStatus("production-payment"), { code: "configuration" });
+  await getNowPaymentsPaymentStatus("production-payment", "production");
 
   assert.deepEqual(fetchMock.mock.calls.map(({ arguments: [url] }) => url), [
     "https://api-sandbox.nowpayments.io/v1/payment/sandbox-payment",
@@ -240,8 +245,8 @@ test("rejects production invoice creation before reaching the HTTP transport", a
 test("production config preflight reports isolation problems without echoing configuration", (context) => {
   const fetchMock = context.mock.method(globalThis, "fetch", () => assert.fail("Unexpected network request"));
   assert.deepEqual(inspectNowPaymentsProductionConfiguration({}), {
-    configurationValid: false, invoiceCreationLocked: true,
-    problems: ["production_api_key", "production_ipn_secret", "production_callback_url"],
+    configurationValid: false, invoiceCreationLocked: true, processingEnabled: false,
+    problems: ["NOWPAYMENTS_PRODUCTION_API_KEY", "NOWPAYMENTS_PRODUCTION_IPN_SECRET", "NOWPAYMENTS_PRODUCTION_IPN_CALLBACK_URL"],
   });
   const valid = {
     NOWPAYMENTS_PRODUCTION_API_KEY: productionKey,
@@ -249,13 +254,14 @@ test("production config preflight reports isolation problems without echoing con
     NOWPAYMENTS_PRODUCTION_IPN_CALLBACK_URL: "https://preview.example.test/api/payments/nowpayments/production/ipn",
   };
   assert.deepEqual(inspectNowPaymentsProductionConfiguration(valid), {
-    configurationValid: true, invoiceCreationLocked: true, problems: [],
+    configurationValid: true, invoiceCreationLocked: true, processingEnabled: false, problems: [],
   });
   assert.deepEqual(inspectNowPaymentsProductionConfiguration({
     ...valid, NOWPAYMENTS_SANDBOX_API_KEY: productionKey, NOWPAYMENTS_SANDBOX_IPN_SECRET: valid.NOWPAYMENTS_PRODUCTION_IPN_SECRET,
     NOWPAYMENTS_PRODUCTION_IPN_CALLBACK_URL: `${valid.NOWPAYMENTS_PRODUCTION_IPN_CALLBACK_URL}?secret=value`,
     NOWPAYMENTS_ENABLED: "true", NOWPAYMENTS_ENVIRONMENT: "production",
-  }).problems, ["production_api_key", "production_ipn_secret", "production_callback_url", "production_environment_enabled"]);
+    NOWPAYMENTS_REQUEST_TIMEOUT_MS: "0",
+  }).problems, ["NOWPAYMENTS_PRODUCTION_API_KEY", "NOWPAYMENTS_PRODUCTION_IPN_SECRET", "NOWPAYMENTS_PRODUCTION_IPN_CALLBACK_URL", "NOWPAYMENTS_REQUEST_TIMEOUT_MS"]);
   assert.equal(fetchMock.mock.callCount(), 0);
 });
 

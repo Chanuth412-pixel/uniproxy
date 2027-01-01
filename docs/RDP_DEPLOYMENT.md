@@ -269,3 +269,118 @@ Get-Service UniProxyFulfillment
 ```
 
 Check aggregate results in `C:\UniProxy\logs\fulfillment`. Stop the worker before a schema upgrade or application rollback. A stopped worker releases the claim on its interrupted transaction, so a later worker can resume from the queue. For an upgrade, preserve the restricted `.env`, take a PostgreSQL backup, stage the new release and record the application version and applied migrations together. Verify the replacement on loopback before reloading Caddy.
+
+## Stage production payments with checkout disabled
+
+Use elevated Windows PowerShell on the established `C:\UniProxy` deployment. For a fresh host, complete sections 1 through 6 first. The commands below assume the existing `UniProxyApp`, `postgresql-x64-17`, `C:\UniProxy\node24`, `C:\Caddy` and the `uniproxy` database. Adjust the path, service or database variables to match the host. Keep the sandbox acceptance instance isolated.
+
+1. Place the reviewed release ZIP at `C:\Staging\uniproxy-release.zip` and keep the prior release archive for rollback. The ZIP should include `.env.example` and exclude real environment files, dependencies and build output. Stage the source and back up PostgreSQL before stopping the app. Enter the database password at the hidden `pg_dump` prompt.
+
+   ```powershell
+   $ErrorActionPreference = 'Stop'
+   $root = 'C:\UniProxy'
+   $app = "$root\app"
+   $services = "$root\services"
+   $nodeDir = "$root\node24"
+   $npm = "$nodeDir\npm.cmd"
+   $env:Path = "$nodeDir;$env:Path"
+   $pgBin = 'C:\Program Files\PostgreSQL\17\bin'
+   $dbHost = '127.0.0.1'
+   $dbPort = '5432'
+   $dbName = 'uniproxy'
+   $dbRole = 'uniproxy'
+   $domain = 'payments.example.com' # Replace with the existing public UniProxy hostname.
+   $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+   $stage = "$root\stage-$stamp"
+   $backup = "$root\uniproxy-before-production-payments-$stamp.dump"
+
+   function Invoke-Checked([string]$Executable, [string[]]$Arguments) {
+       & $Executable @Arguments
+       if ($LASTEXITCODE -ne 0) { throw "$Executable failed with exit code $LASTEXITCODE." }
+   }
+
+   Expand-Archive -LiteralPath 'C:\Staging\uniproxy-release.zip' -DestinationPath $stage
+   if (!(Test-Path -LiteralPath "$stage\package-lock.json")) { throw 'The release ZIP must have the source at its root.' }
+   Invoke-Checked "$pgBin\pg_dump.exe" @('-h',$dbHost,'-p',$dbPort,'-U',$dbRole,'-d',$dbName,'-W','-Fc','-f',$backup)
+   Invoke-Checked "$pgBin\pg_restore.exe" @('--list',$backup) | Out-Null
+   ```
+
+2. Edit the existing restricted `C:\UniProxy\app\.env` on the RDP host. Preserve the database, trusted-proxy and catalog settings. Enter the two production credentials from the approved secret source. Replace the example domain with `$domain`. Keep a single definition of each variable and use only this `.env` for the service. Avoid values in shell history, command arguments, WinSW XML and transcripts. Remove any inherited service flags or extra `.env.*` files that would override these settings.
+
+   ```dotenv
+   UNIPROXY_CUSTOMER_MODE=live
+   UNIPROXY_CATALOG_SOURCE=catproxies
+   CATPROXIES_SELLING_PRICE_POLICY=listed-price-provisional
+   PROXY_MARKUP_PERCENT=12
+   UNIPROXY_SANDBOX_CHECKOUT_ENABLED=false
+   UNIPROXY_PRODUCTION_CHECKOUT_ENABLED=false
+   NOWPAYMENTS_ENABLED=false
+   NOWPAYMENTS_ENVIRONMENT=production
+   NOWPAYMENTS_PRODUCTION_API_KEY=
+   NOWPAYMENTS_PRODUCTION_IPN_SECRET=
+   NOWPAYMENTS_PRODUCTION_IPN_CALLBACK_URL=https://payments.example.com/api/payments/nowpayments/production/ipn
+   NOWPAYMENTS_REQUEST_TIMEOUT_MS=10000
+   ```
+
+3. Stop any existing UniProxy workers, stop the app, and overlay the reviewed release. The build regenerates `.next`. These commands run offline configuration checks and migrate the existing database. Keep the payment worker stopped.
+
+   ```powershell
+   foreach ($serviceName in 'UniProxyPayments', 'UniProxyFulfillment', 'UniProxyApp') {
+       $service = Get-Service -Name $serviceName -ErrorAction SilentlyContinue
+       if ($service -and $service.Status -ne 'Stopped') { Stop-Service -Name $serviceName }
+   }
+   robocopy.exe $stage $app /E /XD node_modules .next .git /XF .env .env.local .env.production .env.production.local
+   if ($LASTEXITCODE -ge 8) { throw 'Release staging failed.' }
+   Set-Location $app
+   Invoke-Checked $npm @('ci','--include=dev')
+   Invoke-Checked $npm @('run','db:generate')
+   Invoke-Checked $npm @('run','payments:production:check')
+   Invoke-Checked $npm @('run','db:migrate')
+   Invoke-Checked $npm @('run','payments:reconcile','--','--dry-run-production')
+   Invoke-Checked $npm @('run','build')
+   Start-Service UniProxyApp
+   & "$app\deploy\windows\Test-Preview.ps1" -Port 3001
+   ```
+
+   Expect the preflight to report `configurationValid: true`, `invoiceCreationLocked: true`, and `processingEnabled: false`. The production dry run reports queue counts. Verify that the storefront, sign-in and Payment History load and that checkout reports payments unavailable.
+
+4. If authentication protects the site at the edge, have its owner exempt only the exact callback POST from the authentication challenge. Add `/api/payments/nowpayments/production/ipn` to the existing `@previewProtected` matcher shown above. Keep the sandbox exception only where already intended. Keep the trusted-proxy headers and internal readiness restriction. Validate and reload Caddy using section 5. Run the public probe from outside the server network, replacing the domain.
+
+   ```powershell
+   curl.exe -sS -i --max-time 15 -H 'Content-Type: application/json' --data-binary '{}' "https://$domain/api/payments/nowpayments/production/ipn"
+   ```
+
+   Expect `503` with `{"error":"Callback unavailable"}` and no edge authentication challenge. A redirect, HTML challenge or `404` needs a routing fix. This probe sends an unsigned callback and cannot create a payment.
+
+5. Stage the payment worker in Manual mode. Use the same WinSW 2 executable as `UniProxyApp`. If the worker service already exists, keep its executable and configuration, review the template changes and retain its virtual account. The included XML assumes the same Node and PostgreSQL defaults used above.
+
+   ```powershell
+   $workerAccount = 'NT SERVICE\UniProxyPayments'
+   if (-not (Get-Service UniProxyPayments -ErrorAction SilentlyContinue)) {
+       New-Item -ItemType Directory -Path "$root\logs\payments" -Force | Out-Null
+       Copy-Item -LiteralPath 'C:\Staging\WinSW-x64.exe' -Destination "$services\UniProxyPayments.exe"
+       Copy-Item -LiteralPath "$app\deploy\windows\UniProxyPayments.xml" -Destination "$services\UniProxyPayments.xml"
+       Invoke-Checked "$services\UniProxyPayments.exe" @('install')
+   }
+   Invoke-Checked sc.exe @('config','UniProxyPayments','obj=',$workerAccount,'start=','demand')
+   Invoke-Checked icacls.exe @($root,'/grant:r',"$($workerAccount):RX")
+   Invoke-Checked icacls.exe @($services,'/grant:r',"$($workerAccount):(OI)(CI)RX")
+   Invoke-Checked icacls.exe @($app,'/grant:r',"$($workerAccount):(OI)(CI)RX")
+   Invoke-Checked icacls.exe @("$app\.env",'/grant:r',"$($workerAccount):R")
+   Invoke-Checked icacls.exe @($nodeDir,'/grant:r',"$($workerAccount):(OI)(CI)RX")
+   Invoke-Checked icacls.exe @("$root\logs",'/grant:r',"$($workerAccount):RX")
+   Invoke-Checked icacls.exe @("$root\logs\payments",'/grant:r',"$($workerAccount):(OI)(CI)M")
+   Get-Service UniProxyApp,UniProxyPayments
+   ```
+
+   Expect `UniProxyApp` running and `UniProxyPayments` stopped. Keep the existing restricted access for the app service, SYSTEM and Administrators. Leave the simulator stopped on the live host.
+
+### After explicit activation approval
+
+Complete the [commercial launch checks](COMMERCIAL_LAUNCH.md#client-and-provider-decisions) first. Set `NOWPAYMENTS_ENABLED=true` while keeping `UNIPROXY_PRODUCTION_CHECKOUT_ENABLED=false`. Restart `UniProxyApp` and run the unsigned HTTPS probe again. Expect `401` with `{"error":"Invalid signature"}` and no `WWW-Authenticate` challenge. Verify the offline preflight shows processing enabled and invoice creation locked. Start `UniProxyPayments`, check its status and restricted logs, and set it to Automatic when verified.
+
+Only when customer collections and the delivery process have been approved, set `UNIPROXY_PRODUCTION_CHECKOUT_ENABLED=true` in the app `.env` and restart `UniProxyApp`. A real payment requires separate authorization. The worker runs one reconciliation and settlement pass per minute after the previous pass completes. Monitor `C:\UniProxy\logs\payments`, `/admin` and `npm.cmd run payments:reconcile -- --dry-run-production` for failed passes, review items, queue age and paid orders awaiting delivery.
+
+To pause checkout, set `UNIPROXY_PRODUCTION_CHECKOUT_ENABLED=false` and restart `UniProxyApp`. Leave production processing and the worker running to handle previously issued invoices. Previously opened provider links can still accept funds. For an application rollback, coordinate continued callback processing, keep the payment records, restore the prior application release and rebuild with checkout locked. Use the database backup for a separately validated recovery, preserving and reconciling any later payment history.
+
+To stop production processing altogether, stop `UniProxyPayments`, set both payment switches to `false` and restart `UniProxyApp`. The callback returns `503` until processing is restored. Restart both services after authorized production credential changes so they read the same settings.

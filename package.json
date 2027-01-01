@@ -22,6 +22,7 @@
     "db:migrate": "prisma migrate deploy",
     "admin:create": "tsx scripts/create-admin.ts",
     "test:payments:invoice": "tsx --tsconfig tests/tsconfig.orders.json --test tests/invoice-service.test.mjs",
+    "test:payments:production:db": "tsx --tsconfig tests/tsconfig.orders.json --test tests/production-payments.db.test.mjs",
     "test:payments:ipn": "tsx --tsconfig tests/tsconfig.orders.json --test tests/ipn-handler.test.mjs",
     "test:payments:reconciliation": "tsx --tsconfig tests/tsconfig.orders.json --test tests/reconciliation.test.mjs",
     "test:payments:reconciliation:db": "tsx --tsconfig tests/tsconfig.orders.json --test tests/reconciliation-store.db.test.mjs",

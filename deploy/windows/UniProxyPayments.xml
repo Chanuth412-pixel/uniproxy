@@ -1,0 +1,19 @@
+<service>
+  <id>UniProxyPayments</id>
+  <name>UniProxy Production Payments</name>
+  <description>Reconciles stored production callbacks and settles verified order payments.</description>
+  <executable>C:\UniProxy\node24\node.exe</executable>
+  <arguments>--env-file=.env --import tsx scripts/reconcile-payments.ts --watch-production</arguments>
+  <workingdirectory>%BASE%\..\app</workingdirectory>
+  <env name="NODE_ENV" value="production" />
+  <env name="TSX_TSCONFIG_PATH" value="tests/tsconfig.orders.json" />
+  <startmode>Manual</startmode>
+  <depend>postgresql-x64-17</depend>
+  <stoptimeout>30 sec</stoptimeout>
+  <onfailure action="restart" delay="30 sec" />
+  <logpath>%BASE%\..\logs\payments</logpath>
+  <log mode="roll-by-size">
+    <sizeThreshold>10240</sizeThreshold>
+    <keepFiles>5</keepFiles>
+  </log>
+</service>

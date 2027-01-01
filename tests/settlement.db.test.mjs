@@ -877,17 +877,17 @@ test("supplier pricing rejects test orders", async () => {
   );
 });
 
-test("supplier pricing rejects production orders", async () => {
-  await assert.rejects(
-    withDatabase(async (tx) => {
-      await createOrder(tx, "PAYABLE", {
-        pricingSource: "CATPROXIES_LISTED_PRICE",
-        supplierPackageId: "mock-supplier-package",
-        paymentEnvironment: "PRODUCTION",
-      });
-    }),
-    /Order_supplier_pricing_check/,
-  );
+test("supplier pricing accepts a production payable order with a supplier package", async () => {
+  await withDatabase(async (tx) => {
+    const order = await createOrder(tx, "PAYABLE", {
+      pricingSource: "CATPROXIES_LISTED_PRICE",
+      supplierPackageId: "mock-supplier-package",
+      paymentEnvironment: "PRODUCTION",
+    });
+    assert.equal(order.status, "AWAITING_PAYMENT");
+    assert.equal(order.paymentEnvironment, "PRODUCTION");
+    assert.equal(order.supplierPackageId, "mock-supplier-package");
+  });
 });
 test("fulfillment rejects an unpaid order", async () => {
   await assert.rejects(
