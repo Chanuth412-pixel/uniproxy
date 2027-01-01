@@ -11,11 +11,13 @@ import {
   createNowPaymentsInvoice,
   getNowPaymentsProductionIpnCallbackUrl,
   getNowPaymentsSandboxIpnCallbackUrl,
+  invalidNowPaymentsResponse,
   NowPaymentsError,
   type CreateNowPaymentsInvoiceInput,
 } from "./nowpayments.server";
 
 import {
+  invoiceAmountMatches,
   PaymentPersistenceError,
   reconciledPaymentProgress,
   transitionInvoiceAttempt,
@@ -161,7 +163,7 @@ async function recordFailure(
 
   const errorCode =
     error instanceof NowPaymentsError
-      ? error.code
+      ? error.diagnosticCode
       : "unexpected_error";
 
   try {
@@ -284,7 +286,16 @@ export async function createPaymentInvoice(
     }, environment === "PRODUCTION" ? "production" : "sandbox");
 
     if (!getTrustedInvoiceUrl(invoice.invoice_url)) {
-      throw new NowPaymentsError("invalid_response");
+      throw invalidNowPaymentsResponse("invoice_url_untrusted");
+    }
+
+    // The CREATED transition enforces both checks again. Testing them here records which one failed.
+    if (invoice.price_currency.toLowerCase() !== request.priceCurrency) {
+      throw invalidNowPaymentsResponse("price_currency_mismatch");
+    }
+
+    if (!invoiceAmountMatches(invoice.price_amount, request.priceAmountCents)) {
+      throw invalidNowPaymentsResponse("price_amount_mismatch");
     }
 
     if (
@@ -292,7 +303,7 @@ export async function createPaymentInvoice(
       invoice.pay_currency?.toLowerCase() !==
         request.payCurrency.toLowerCase()
     ) {
-      throw new NowPaymentsError("invalid_response");
+      throw invalidNowPaymentsResponse("pay_currency_mismatch");
     }
 
     const saved = await transitionInvoiceAttempt(

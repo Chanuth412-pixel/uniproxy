@@ -210,6 +210,75 @@ test("rejects malformed JSON and malformed invoice or status responses", async (
   }
 });
 
+test("accepts hosted invoices whose pay_currency is null, empty or omitted", async (context) => {
+  configure(context);
+  let body;
+  let status = 201;
+  context.mock.method(globalThis, "fetch", async () => Response.json(body, { status }));
+  const input = { priceAmountCents: 1999, priceCurrency: "usd" };
+
+  // JSON.stringify drops undefined, so this is the response shape with the key absent.
+  for (const pay_currency of [undefined, null, ""]) {
+    body = invoiceResponse({ pay_currency });
+    assert.equal((await createNowPaymentsInvoice(input)).pay_currency, null);
+  }
+  status = 200;
+  assert.deepEqual(await createNowPaymentsInvoice(input), invoiceResponse());
+});
+
+test("accepts the create-invoice example published by NOWPayments", async (context) => {
+  configure(context);
+  context.mock.method(globalThis, "fetch", async () => Response.json({
+    id: "4522625843", order_id: "RGDBP-21314", order_description: "Apple Macbook Pro 2019 x 1",
+    price_amount: "1000", price_currency: "usd", pay_currency: null,
+    ipn_callback_url: "https://nowpayments.io", invoice_url: "https://nowpayments.io/payment/?iid=4522625843",
+    success_url: "https://nowpayments.io", cancel_url: "https://nowpayments.io",
+    created_at: "2020-12-22T15:05:58.290Z", updated_at: "2020-12-22T15:05:58.290Z",
+  }, { status: 201 }));
+  assert.deepEqual(await createNowPaymentsInvoice({ priceAmountCents: 100000, priceCurrency: "usd" }), {
+    id: "4522625843", invoice_url: "https://nowpayments.io/payment/?iid=4522625843",
+    price_amount: "1000", price_currency: "usd", pay_currency: null,
+  });
+});
+
+test("identifies the rejected invoice field without exposing provider content", async (context) => {
+  configure(context);
+  let response;
+  const fetchMock = context.mock.method(globalThis, "fetch", async () => response);
+  const json = (overrides, status = 201) => Response.json(invoiceResponse(overrides), { status });
+  const secret = "private-provider-value";
+
+  const cases = [
+    [new Response(`{${secret}`, { status: 201 }), "json_invalid"],
+    [new Response(null, { status: 201 }), "json_invalid"],
+    [Response.json([secret], { status: 201 }), "body_invalid"],
+    [new Response(null, { status: 204 }), "http_204"],
+    [json({}, 202), "http_202"],
+    [json({ id: undefined }), "id_missing"],
+    [json({ id: ` ${secret}` }), "id_invalid"],
+    [json({ invoice_url: null }), "invoice_url_missing"],
+    [json({ invoice_url: `http://${secret}.test/` }), "invoice_url_invalid"],
+    [json({ price_amount: undefined }), "price_amount_missing"],
+    [json({ price_amount: secret }), "price_amount_invalid"],
+    [json({ price_amount: -1 }), "price_amount_invalid"],
+    [json({ price_currency: undefined }), "price_currency_missing"],
+    [json({ price_currency: secret }), "price_currency_invalid"],
+    [json({ pay_currency: secret }), "pay_currency_invalid"],
+    [json({ pay_currency: 1 }), "pay_currency_invalid"],
+  ];
+  for (const [body, reason] of cases) {
+    response = body;
+    await assert.rejects(createNowPaymentsInvoice({ priceAmountCents: 1999, priceCurrency: "usd" }), (error) => {
+      assert.equal(error.code, "invalid_response", reason);
+      assert.equal(error.diagnosticCode, `invalid_response_${reason}`);
+      assert.match(error.diagnosticCode, /^[a-z][a-z0-9_]{0,63}$/);
+      assert.equal(`${error.message} ${JSON.stringify(error)}`.includes(secret), false);
+      return true;
+    });
+  }
+  assert.equal(fetchMock.mock.callCount(), cases.length);
+});
+
 test("isolates sandbox and production URLs and credentials", async (context) => {
   configure(context, {
     UNIPROXY_CUSTOMER_MODE: "live", UNIPROXY_PRODUCTION_CHECKOUT_ENABLED: "false",

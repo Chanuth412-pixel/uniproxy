@@ -80,7 +80,7 @@ test("production checkout, callbacks, duplicate protection, settlement and recov
       const invoice = { id: String(nextId++), reference: input.order_id };
       invoices.push(invoice);
       if (lostResponse) throw new Error("Synthetic transport failure after dispatch");
-      return Response.json({ id: invoice.id, price_amount: 22.4, price_currency: "usd", pay_currency: null,
+      return Response.json({ id: invoice.id, price_amount: 22.4, price_currency: "usd",
         invoice_url: `https://nowpayments.io/payment/?iid=${invoice.id}` }, { status: 201 });
     }
     assert.equal(request.method, "GET");

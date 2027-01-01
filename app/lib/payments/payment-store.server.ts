@@ -51,7 +51,7 @@ function fingerprint(value: unknown) {
   return createHash("sha256").update(canonical).digest("hex");
 }
 
-function invoiceAmountMatches(amount: string, expectedCents: number) {
+export function invoiceAmountMatches(amount: string, expectedCents: number) {
   if (amount.length > 100 || !/^(0|[1-9]\d*)(\.\d+)?$/.test(amount)) return false;
   const [whole, fraction = ""] = amount.split(".");
   if (/[1-9]/.test(fraction.slice(2))) return false;

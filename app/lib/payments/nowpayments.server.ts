@@ -31,11 +31,24 @@ const errorMessages = {
   invalid_response: "The NOWPayments API returned an invalid response.",
 } as const;
 
+type InvoiceField = "id" | "invoice_url" | "price_amount" | "price_currency" | "pay_currency";
+// Fixed labels only. Provider content must never reach stored or displayed diagnostics.
+export type InvalidResponseReason = "json_invalid" | "body_invalid" | "invoice_url_untrusted" | `http_${number}`
+  | `${InvoiceField}_${"missing" | "invalid" | "mismatch"}`;
+
 export class NowPaymentsError extends Error {
-  constructor(readonly code: keyof typeof errorMessages, readonly status?: number) {
+  constructor(readonly code: keyof typeof errorMessages, readonly status?: number, readonly reason?: InvalidResponseReason) {
     super(errorMessages[code]);
     this.name = "NowPaymentsError";
   }
+
+  get diagnosticCode(): string {
+    return this.reason ? `${this.code}_${this.reason}` : this.code;
+  }
+}
+
+export function invalidNowPaymentsResponse(reason: InvalidResponseReason, status?: number): NowPaymentsError {
+  return new NowPaymentsError("invalid_response", status, reason);
 }
 
 export type NowPaymentsEnvironment = keyof typeof apiBaseUrls;
@@ -230,18 +243,22 @@ function httpError(status: number): NowPaymentsError {
   return new NowPaymentsError("request_failed", status);
 }
 
+function invalidAmount(key: string): NowPaymentsError {
+  return key === "price_amount" ? invalidNowPaymentsResponse("price_amount_invalid") : new NowPaymentsError("invalid_response");
+}
+
 function exactDecimalFromJson(key: string, value: unknown, context?: { source?: string }): unknown {
   if (typeof value !== "number" || !exactAmountFields.has(key)) return value;
   const source = context?.source;
   const match = source && /^(0|[1-9]\d*)(?:\.(\d+))?(?:e([+-]?\d+))?$/i.exec(source);
-  if (!match) throw new NowPaymentsError("invalid_response");
+  if (!match) throw invalidAmount(key);
 
   // Use the wire value before IEEE-754 rounding. Bound exponent expansion.
   const [, whole, fraction = "", exponent = "0"] = match;
   const shift = Number(exponent);
   const digits = whole + fraction;
   if (digits.length > 100 || !Number.isInteger(shift) || Math.abs(shift) > 100) {
-    throw new NowPaymentsError("invalid_response");
+    throw invalidAmount(key);
   }
   const point = whole.length + shift;
   const integer = (point > 0 ? digits.slice(0, point).padEnd(point, "0") : "0").replace(/^0+(?=\d)/, "");
@@ -252,7 +269,7 @@ function exactDecimalFromJson(key: string, value: unknown, context?: { source?: 
 async function requestJson(path: `/${string}`,
   method: "GET" | "POST",
   body?: string,
-  expectedStatus = 200,
+  expectedStatuses: readonly number[] = [200],
   expectedEnvironment?: NowPaymentsEnvironment,
 ): Promise<unknown> {
   const { environment, apiKey, timeoutMs } = requestConfiguration();
@@ -290,9 +307,9 @@ async function requestJson(path: `/${string}`,
       signal: controller.signal,
     });
 
-    if (response.status !== expectedStatus) {
+    if (!expectedStatuses.includes(response.status)) {
       void response.body?.cancel().catch(() => {});
-      if (response.ok) throw new NowPaymentsError("invalid_response");
+      if (response.ok) throw invalidNowPaymentsResponse(`http_${response.status}`, response.status);
       throw httpError(response.status);
     }
 
@@ -300,7 +317,7 @@ async function requestJson(path: `/${string}`,
   } catch (error) {
     if (error instanceof NowPaymentsError) throw error;
     if (controller.signal.aborted) throw new NowPaymentsError("timeout");
-    if (error instanceof SyntaxError) throw new NowPaymentsError("invalid_response");
+    if (error instanceof SyntaxError) throw invalidNowPaymentsResponse("json_invalid");
     throw new NowPaymentsError("network");
   } finally {
     clearTimeout(timeout);
@@ -377,20 +394,27 @@ function invoiceRequestBody(input: CreateNowPaymentsInvoiceInput): string {
   return `{"price_amount":${formatCentsAsDecimal(input.priceAmountCents)},${fields.slice(1)}`;
 }
 
+function requiredInvoiceField<T>(value: Record<string, unknown>, key: InvoiceField, isValid: (field: unknown) => field is T): T {
+  const field = value[key];
+  if (field === undefined || field === null) throw invalidNowPaymentsResponse(`${key}_missing`);
+  if (!isValid(field)) throw invalidNowPaymentsResponse(`${key}_invalid`);
+  return field;
+}
+
 function readInvoice(value: unknown): NowPaymentsInvoice {
-  if (!isRecord(value) || !isPaymentIdentifier(value.id) || !validateUrl(value.invoice_url, ["https:"])
-    || typeof value.price_amount !== "string" || !isDecimalAmount(value.price_amount)
-    || !isCurrency(value.price_currency)
-    || (value.pay_currency !== null && !isCurrency(value.pay_currency))) {
-    throw new NowPaymentsError("invalid_response");
-  }
+  if (!isRecord(value)) throw invalidNowPaymentsResponse("body_invalid");
+
+  // NOWPayments returns null, or leaves the field out, when the customer picks the currency on the hosted page.
+  const payCurrency = value.pay_currency === undefined || value.pay_currency === "" ? null : value.pay_currency;
+  if (payCurrency !== null && !isCurrency(payCurrency)) throw invalidNowPaymentsResponse("pay_currency_invalid");
 
   return {
-    id: String(value.id),
-    invoice_url: value.invoice_url,
-    price_amount: value.price_amount,
-    price_currency: value.price_currency,
-    pay_currency: value.pay_currency,
+    id: String(requiredInvoiceField(value, "id", isPaymentIdentifier)),
+    invoice_url: requiredInvoiceField(value, "invoice_url", (field): field is string => validateUrl(field, ["https:"])),
+    price_amount: requiredInvoiceField(value, "price_amount",
+      (field): field is string => typeof field === "string" && isDecimalAmount(field)),
+    price_currency: requiredInvoiceField(value, "price_currency", isCurrency),
+    pay_currency: payCurrency,
   };
 }
 
@@ -462,7 +486,8 @@ export async function createNowPaymentsInvoice(input: CreateNowPaymentsInvoiceIn
   if (expectedEnvironment === "production" && input.ipnCallbackUrl !== getNowPaymentsProductionIpnCallbackUrl()) {
     throw new NowPaymentsError("configuration");
   }
-  const response = await requestJson("/invoice", "POST", invoiceRequestBody(input), 201, expectedEnvironment);
+  // The documentation shows 201. The body is validated in full, so a 200 is equally safe to accept.
+  const response = await requestJson("/invoice", "POST", invoiceRequestBody(input), [200, 201], expectedEnvironment);
   return readInvoice(response);
 }
 
@@ -478,7 +503,7 @@ export async function getNowPaymentsPaymentStatus(
     `/payment/${encodeURIComponent(String(paymentId))}`,
     "GET",
     undefined,
-    200,
+    [200],
     expectedEnvironment,
   );
 

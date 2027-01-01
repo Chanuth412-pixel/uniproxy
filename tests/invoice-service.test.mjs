@@ -248,6 +248,58 @@ test("network failure blocks automatic retries", async (t) => {
   assert.equal(ctx.calls(), 1);
 });
 
+test("creates an invoice when the provider omits pay_currency", async (t) => {
+  const ctx = setup(t, async (_url, options) => {
+    assert.equal("pay_currency" in JSON.parse(options.body), false);
+    return invoiceResponse({ pay_currency: undefined });
+  });
+
+  for (let i = 0; i < 2; i++) {
+    assert.equal(
+      (await createPaymentInvoice(ctx.database, ctx.customer, ctx.attempt.id)).status,
+      "created",
+    );
+  }
+
+  assert.equal(ctx.attempt.creationStatus, "CREATED");
+  assert.equal(ctx.attempt.providerInvoiceId, "invoice-123");
+  assert.equal(ctx.attempt.lastErrorCode, null);
+  assert.equal(ctx.calls(), 1);
+});
+
+test("rejected responses record a specific code and are never resent", async (t) => {
+  let response;
+  const ctx = setup(t, async () => response());
+
+  for (const [overrides, reason, payCurrency] of [
+    [{ price_amount: "1.00" }, "price_amount_mismatch"],
+    [{ price_amount: "22.41" }, "price_amount_mismatch"],
+    [{ price_amount: "22.400000000000000001" }, "price_amount_mismatch"],
+    [{ price_currency: "eur" }, "price_currency_mismatch"],
+    [{ invoice_url: "https://example.com/payment" }, "invoice_url_untrusted"],
+    [{ id: undefined }, "id_missing"],
+    [{ pay_currency: undefined }, "pay_currency_mismatch", "btc"],
+    [{ pay_currency: "eth" }, "pay_currency_mismatch", "btc"],
+  ]) {
+    Object.assign(ctx.attempt, { creationStatus: "PREPARED", lastErrorCode: null });
+    ctx.attempt.requestSnapshot.pay_currency = payCurrency;
+    response = () => invoiceResponse(overrides);
+    const before = ctx.calls();
+
+    for (let i = 0; i < 2; i++) {
+      assert.deepEqual(
+        await createPaymentInvoice(ctx.database, ctx.customer, ctx.attempt.id),
+        { status: "unknown" },
+      );
+    }
+
+    assert.equal(ctx.attempt.creationStatus, "UNKNOWN");
+    assert.equal(ctx.attempt.lastErrorCode, `invalid_response_${reason}`);
+    assert.equal(ctx.attempt.providerInvoiceId, null);
+    assert.equal(ctx.calls(), before + 1);
+  }
+});
+
 test("rejects a mismatched invoice amount", async (t) => {
   const ctx = setup(t, async () =>
     invoiceResponse({ price_amount: "1.00" }),
