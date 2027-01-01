@@ -125,7 +125,7 @@ export function RelatedProducts({ id }: { id: ProductPageId }) {
           {relatedIds.map((related) => {
             const product = products[related];
             return (
-              <article className="surface compare-card" key={related} data-tone={product.tone}>
+              <article className="surface compare-card" key={related}>
                 <IconTile icon={product.icon} /><h3>{product.name}</h3><p>{product.menuDescription}</p>
                 <Link href={productHref(related)}>View product</Link>
               </article>

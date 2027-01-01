@@ -75,7 +75,7 @@ async function PricingComparison() {
           <caption className="sr-only">Compare proxy plans</caption>
           <thead>
             <tr><th scope="col">Proxy type</th>{tabs.map(({ product }) => (
-              <th scope="col" key={product.id} data-tone={products[product.id].tone}>{products[product.id].label}</th>
+              <th scope="col" key={product.id}>{products[product.id].label}</th>
             ))}</tr>
           </thead>
           <tbody>
@@ -84,7 +84,7 @@ async function PricingComparison() {
               <tr key={field}><th scope="row">{label}</th>{tabs.map(({ product }) => <td key={product.id}>{products[product.id][field]}</td>)}</tr>
             ))}
             <tr><th scope="row">Plans</th>{tabs.map(({ product }) => (
-              <td key={product.id} data-tone={products[product.id].tone}><PageLink href={productHref(product.id)}>{comparisonLink(product.id)}</PageLink></td>
+              <td key={product.id}><PageLink href={productHref(product.id)}>{comparisonLink(product.id)}</PageLink></td>
             ))}</tr>
           </tbody>
         </table>
@@ -92,7 +92,7 @@ async function PricingComparison() {
           {tabs.map(({ product, caption }) => {
             const copy = products[product.id];
             return (
-              <article className="surface compare-card" key={product.id} data-tone={copy.tone}>
+              <article className="surface compare-card" key={product.id}>
                 <h3>{copy.name}</h3><p>{caption}</p>
                 <dl>
                   {comparisons.map(({ label, field }) => <div key={field}><dt>{label}</dt><dd>{copy[field]}</dd></div>)}

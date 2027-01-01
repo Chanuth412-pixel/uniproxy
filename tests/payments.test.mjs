@@ -4,7 +4,8 @@ import { createRequire } from "node:module";
 import test from "node:test";
 
 const loadModule = createRequire(import.meta.url);
-const { createNowPaymentsInvoice, getNowPaymentsPaymentStatus, inspectNowPaymentsProductionConfiguration } =
+const { createNowPaymentsInvoice, getNowPaymentsPaymentStatus, inspectNowPaymentsProductionConfiguration,
+  inspectNowPaymentsSandboxConfiguration, isNowPaymentsSandboxConfigured, readNowPaymentsSandboxIpnSecret } =
   loadModule("../app/lib/payments/nowpayments.server.ts");
 const { verifyNowPaymentsIpnSignature } = loadModule("../app/lib/payments/ipn-signature.server.ts");
 const sandboxKey = "sandbox-test-key";
@@ -55,6 +56,31 @@ function paymentResponse(overrides = {}) {
     ...overrides,
   };
 }
+
+test("sandbox invoices and callbacks require the explicit environment used by settlement", (context) => {
+  configure(context, {
+    UNIPROXY_CUSTOMER_MODE: "testing",
+    NOWPAYMENTS_ENVIRONMENT: undefined,
+    NOWPAYMENTS_SANDBOX_IPN_SECRET: ipnSecret,
+    NOWPAYMENTS_SANDBOX_IPN_CALLBACK_URL: "https://preview.example.test/api/payments/nowpayments/sandbox/ipn",
+  });
+
+  assert.deepEqual(inspectNowPaymentsSandboxConfiguration(), ["NOWPAYMENTS_ENVIRONMENT"]);
+  assert.equal(isNowPaymentsSandboxConfigured(), false);
+  assert.equal(readNowPaymentsSandboxIpnSecret(), null);
+
+  process.env.NOWPAYMENTS_ENVIRONMENT = "sandbox";
+  assert.deepEqual(inspectNowPaymentsSandboxConfiguration(), []);
+  assert.equal(isNowPaymentsSandboxConfigured(), true);
+  assert.equal(readNowPaymentsSandboxIpnSecret(), ipnSecret);
+
+  process.env.NOWPAYMENTS_SANDBOX_IPN_CALLBACK_URL += "?unexpected=true";
+  process.env.NOWPAYMENTS_REQUEST_TIMEOUT_MS = "0";
+  assert.deepEqual(inspectNowPaymentsSandboxConfiguration(), [
+    "NOWPAYMENTS_REQUEST_TIMEOUT_MS", "NOWPAYMENTS_SANDBOX_IPN_CALLBACK_URL",
+  ]);
+  assert.equal(isNowPaymentsSandboxConfigured(), false);
+});
 
 test("creates a hosted invoice with x-api-key and exact cents serialization", async (context) => {
   configure(context);

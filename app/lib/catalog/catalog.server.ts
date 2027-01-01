@@ -368,7 +368,7 @@ export function getHomepageProducts(catalogProducts: readonly PublicProduct[] = 
     }));
     const start = getStartingTotal(product);
     return {
-      id, label: products[id].label, name: products[id].name, icon: products[id].icon, tone: products[id].tone,
+      id, label: products[id].label, name: products[id].name, icon: products[id].icon,
       description: products[id].description, features: products[id].highlights,
       optionLabel: variant.groups.at(-1)?.label ?? "Package",
       unit: selectedOffers[0]?.basis?.unit,

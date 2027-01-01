@@ -35,9 +35,7 @@ export async function processSandboxReconciliationBatch(
   const enabled =
     process.env.NOWPAYMENTS_ENABLED?.trim();
 
-  const environment =
-    process.env.NOWPAYMENTS_ENVIRONMENT?.trim() ||
-    "sandbox";
+  const environment = process.env.NOWPAYMENTS_ENVIRONMENT?.trim();
 
   if (enabled !== "true") {
     throw new NowPaymentsError("disabled");

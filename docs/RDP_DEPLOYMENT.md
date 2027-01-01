@@ -2,6 +2,8 @@
 
 Use elevated Windows PowerShell 5.1 on the client's Windows Server 2022 Standard x64 host (4 cores, 8 GB RAM). PASTE.AD already uses port 3000. UniProxy will run at `127.0.0.1:3001` behind the existing Caddy instance. The deployment uses PostgreSQL 17.12 at `127.0.0.1:5432` and the existing `uniproxy` database and role. See [Commercial launch](COMMERCIAL_LAUNCH.md) before using the release on a customer hostname.
 
+To verify hosted sandbox payments beside the existing customer-facing deployment, use the [isolated RDP acceptance setup](RDP_SANDBOX_ACCEPTANCE.md).
+
 ## 1. Check the host and stage the release
 
 Choose a distinct preview hostname and point its DNS A record at the server. Publish an AAAA record only if the server is reachable over IPv6. Use the existing public Caddy listeners on TCP 80 and 443. Keep TCP 3001 and 5432 off public ingress. Connect directly to Caddy for the preview so the authentication rate limiter receives the client IP from Caddy's socket peer.
@@ -218,7 +220,7 @@ The readiness script checks the storefront and the credential migration over loo
 
 ### Sandbox callback through preview authentication
 
-If the preview uses Basic Auth or an identity proxy, its owner must route the exact sandbox IPN POST directly to UniProxy. Apply the exception at every authentication layer on that hostname. Keep the preview pages protected and keep signature verification enabled in UniProxy. The repository Caddy fragment has no Basic Auth directive. For Caddy sites that use Basic Auth, the matcher below can scope the existing auth directive. [Caddy request matchers](https://caddyserver.com/docs/caddyfile/matchers#not)
+If the preview uses Basic Auth or an identity proxy, its owner must route the exact sandbox IPN POST directly to UniProxy. Apply the exception at every authentication layer on that hostname. Keep the preview pages protected and keep signature verification enabled in UniProxy. The repository Caddy fragment includes the matcher and an example Basic Auth block. For an existing Caddy site, apply the matcher below to its existing auth directive. [Caddy request matchers](https://caddyserver.com/docs/caddyfile/matchers#not)
 
 ```caddyfile
 @previewProtected {

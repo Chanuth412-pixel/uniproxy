@@ -88,6 +88,11 @@ type RequestConfiguration = {
   timeoutMs: number;
 };
 
+function readRequestTimeout(env: NodeJS.ProcessEnv): number | null {
+  const timeout = Number(env.NOWPAYMENTS_REQUEST_TIMEOUT_MS?.trim() || defaultTimeoutMs);
+  return Number.isSafeInteger(timeout) && timeout >= 1 && timeout <= 2_147_483_647 ? timeout : null;
+}
+
 function requestConfiguration(): RequestConfiguration {
   const enabled = process.env.NOWPAYMENTS_ENABLED?.trim() ?? "false";
   if (enabled === "false") throw new NowPaymentsError("disabled");
@@ -100,8 +105,8 @@ function requestConfiguration(): RequestConfiguration {
 
   const apiKeyName = environment === "sandbox" ? "NOWPAYMENTS_SANDBOX_API_KEY" : "NOWPAYMENTS_PRODUCTION_API_KEY";
   const apiKey = process.env[apiKeyName]?.trim();
-  const timeoutMs = Number(process.env.NOWPAYMENTS_REQUEST_TIMEOUT_MS?.trim() || defaultTimeoutMs);
-  if (!apiKey || !Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 2_147_483_647) {
+  const timeoutMs = readRequestTimeout(process.env);
+  if (!apiKey || timeoutMs === null) {
     throw new NowPaymentsError("configuration");
   }
 
@@ -110,7 +115,7 @@ function requestConfiguration(): RequestConfiguration {
 
 export function readNowPaymentsSandboxIpnSecret(): string | null {
   const enabled = process.env.NOWPAYMENTS_ENABLED?.trim() === "true";
-  const environment = process.env.NOWPAYMENTS_ENVIRONMENT?.trim() || "sandbox";
+  const environment = process.env.NOWPAYMENTS_ENVIRONMENT?.trim();
   const secret = process.env.NOWPAYMENTS_SANDBOX_IPN_SECRET;
   return isCustomerTesting() && enabled && environment === "sandbox" && secret?.trim() ? secret : null;
 }
@@ -157,6 +162,21 @@ export function inspectNowPaymentsProductionConfiguration(env: NodeJS.ProcessEnv
     problems.push("production_environment_enabled");
   }
   return { configurationValid: problems.length === 0, invoiceCreationLocked: true, problems };
+}
+
+export function inspectNowPaymentsSandboxConfiguration(env: NodeJS.ProcessEnv = process.env) {
+  const problems: string[] = [];
+  if (env.NOWPAYMENTS_ENABLED?.trim() !== "true") problems.push("NOWPAYMENTS_ENABLED");
+  if (env.NOWPAYMENTS_ENVIRONMENT?.trim() !== "sandbox") problems.push("NOWPAYMENTS_ENVIRONMENT");
+  if (!env.NOWPAYMENTS_SANDBOX_API_KEY?.trim()) problems.push("NOWPAYMENTS_SANDBOX_API_KEY");
+  if (!env.NOWPAYMENTS_SANDBOX_IPN_SECRET?.trim()) problems.push("NOWPAYMENTS_SANDBOX_IPN_SECRET");
+  if (readRequestTimeout(env) === null) problems.push("NOWPAYMENTS_REQUEST_TIMEOUT_MS");
+  try {
+    parseIpnCallback(env.NOWPAYMENTS_SANDBOX_IPN_CALLBACK_URL, sandboxIpnPath);
+  } catch {
+    problems.push("NOWPAYMENTS_SANDBOX_IPN_CALLBACK_URL");
+  }
+  return problems;
 }
 
 export function isNowPaymentsSandboxConfigured(): boolean {

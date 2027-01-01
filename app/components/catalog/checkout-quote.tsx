@@ -27,7 +27,7 @@ export function CheckoutQuote({ context, description, children, forOrder = false
   const { variant, offer, extras, labels, quote: { totalCents, extras: selectedExtras } } = selection;
 
   const quote = (
-    <div className="checkout-grid" data-tone={product.tone}>
+    <div className="checkout-grid">
       <section className="surface checkout-details" aria-labelledby="selection-heading">
         <div className="pricing-config-heading">
           <IconTile icon={product.icon} />

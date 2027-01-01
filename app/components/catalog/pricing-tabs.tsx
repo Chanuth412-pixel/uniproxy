@@ -52,7 +52,7 @@ export function PricingTabs({ tabs, checkoutPath, dashboard = false }: {
           const copy = products[product.id];
           const selected = current.product.id === product.id;
           return (
-            <button key={product.id} id={`catalog-tab-${product.id}`} type="button" data-tone={copy.tone}
+            <button key={product.id} id={`catalog-tab-${product.id}`} type="button"
               role="tab" aria-selected={selected} aria-controls={selected ? "catalog-options" : undefined}
               tabIndex={selected ? 0 : -1} onClick={() => selectTab(product.id)} onKeyDown={(event) => tabKey(event, index)}>
               <IconTile icon={copy.icon} />

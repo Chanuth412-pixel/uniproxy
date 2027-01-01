@@ -298,7 +298,7 @@ function ConfiguratorPlans({ product, initial, checkoutPath, dashboard }: {
   const dedicated = product.id === "dedicated";
 
   return (
-    <div className="catalog-configurator" data-tone={products[product.id].tone}>
+    <div className="catalog-configurator">
       {variant && choices.length > 1 && (dedicated
         ? <div className="surface catalog-dedicated-modes"><RadioChoices label="Site category" choices={choices} value={variant.id} onSelect={setVariantId} /></div>
         : <RadioChoices label={product.id === "residential" ? "Residential pool" : "Plan type"} choices={choices} value={variant.id}

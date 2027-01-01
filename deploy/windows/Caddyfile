@@ -1,7 +1,19 @@
 preview.example.com {
-	respond /api/health/ready 404
-	reverse_proxy 127.0.0.1:3001 {
-		header_up X-Real-IP {remote_host}
-		header_up X-UniProxy-Proxy-Key REPLACE_WITH_AUTH_TRUSTED_PROXY_KEY
+	# Use this matcher on the site's Basic Auth directive when preview protection is enabled.
+	@previewProtected {
+		not {
+			method POST
+			path /api/payments/nowpayments/sandbox/ipn
+		}
+	}
+	route {
+		respond /api/health/ready 404
+		# basic_auth @previewProtected {
+		# 	preview REPLACE_WITH_BCRYPT_HASH
+		# }
+		reverse_proxy 127.0.0.1:3001 {
+			header_up X-Real-IP {remote_host}
+			header_up X-UniProxy-Proxy-Key REPLACE_WITH_AUTH_TRUSTED_PROXY_KEY
+		}
 	}
 }

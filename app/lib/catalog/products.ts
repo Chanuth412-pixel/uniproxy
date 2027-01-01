@@ -8,7 +8,6 @@ type ProductCopy = {
   label: string;
   name: string;
   hero: readonly [start: string, highlight: string, end?: string];
-  tone: "blue" | "green" | "coral" | "violet" | "amber" | "teal";
   icon: IconName;
   description: string;
   menuDescription: string;
@@ -28,7 +27,6 @@ export const products = {
     label: "Residential",
     name: "Residential Proxies",
     hero: ["Residential Proxies With", "20M+ Real IPs", "Across 195 Countries"],
-    tone: "blue",
     icon: "home",
     description: "Connect through real home IPs for location-aware data collection. Use one backconnect gateway, rotate per request or keep an IP for a series of related requests.",
     menuDescription: "Real home IPs with country, region and city targeting.",
@@ -58,7 +56,6 @@ export const products = {
     label: "Unlimited Residential",
     name: "Unlimited Residential Proxies",
     hero: ["Unlimited Residential Proxies for", "Continuous Workloads"],
-    tone: "green",
     icon: "globe",
     description: "Use a fixed-term rotating residential plan for sustained data collection and monitoring. The network provides unmetered traffic through a pool of more than one million residential peers.",
     menuDescription: "Unmetered residential traffic for sustained work.",
@@ -87,7 +84,6 @@ export const products = {
     label: "Datacenter",
     name: "Datacenter Proxies",
     hero: ["Datacenter Proxies With", "15,000+ IPs", "and Flexible Bandwidth"],
-    tone: "green",
     icon: "server",
     description: "Choose server-hosted proxies for throughput-sensitive work. Configure the term, shared IP pool size and traffic allowance, with a choice of static or rotating sessions.",
     menuDescription: "Fast, server-hosted IPs for high-volume workflows.",
@@ -117,7 +113,6 @@ export const products = {
     label: "Mobile",
     name: "Mobile Proxies",
     hero: ["Mobile Proxies With", "5M+ Cellular IPs", "Across 150+ Countries"],
-    tone: "coral",
     icon: "mobile",
     description: "Access IPs assigned to real cellular devices on 4G and 5G networks. Choose a region or carrier for mobile app testing, local verification and public data collection.",
     menuDescription: "Real 4G and 5G carrier IPs for mobile testing.",
@@ -146,7 +141,6 @@ export const products = {
     label: "Static ISP",
     name: "Static ISP Proxies",
     hero: ["Static Residential ISP Proxies", "by City and Carrier"],
-    tone: "amber",
     icon: "wifi",
     description: "Keep the same ISP-registered address throughout your plan. Choose from dedicated static IPs with unlimited bandwidth and location and carrier selection.",
     menuDescription: "Steady ISP-assigned IPs for longer sessions.",
@@ -176,7 +170,6 @@ export const products = {
     label: "IPv6",
     name: "IPv6 Proxies",
     hero: ["Rotating", "IPv6 Proxies"],
-    tone: "violet",
     icon: "network",
     description: "Reach IPv6-enabled targets through 14 /32 subnets in four countries. Buy a traffic package, or a fixed daily, weekly or monthly price at a set speed.",
     menuDescription: "Large address pools for IPv6-compatible workloads.",
@@ -205,7 +198,6 @@ export const products = {
     label: "Dedicated ISP",
     name: "Dedicated ISP Proxies",
     hero: ["Dedicated ISP Proxies", "for Site-Specific Work"],
-    tone: "teal",
     icon: "shield",
     description: "Private static ISP IPs sold in monthly packs and tuned for a selected category of sites.",
     menuDescription: "Private static IPs assigned exclusively to your plan.",

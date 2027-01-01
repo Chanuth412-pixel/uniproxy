@@ -5,6 +5,10 @@
   background: var(--nav-background);
 }
 .announcement {
+  --green: var(--green-on-dark);
+  --button-fill: var(--green-on-dark);
+  --button-hover: var(--green-hover-on-dark);
+  --button-text: var(--green-ink-on-dark);
   min-height: 36px;
   display: flex;
   align-items: center;
@@ -186,10 +190,10 @@
 .product-card { transition: border-color var(--fast) var(--ease); }
 @media (hover: hover) {
   .product-card:hover {
-    border-color: color-mix(in srgb, var(--accent, var(--green)) 54%, var(--border));
+    border-color: color-mix(in srgb, var(--green) 54%, var(--border));
   }
 }
-.product-card:target { border-color: var(--accent, var(--green)); }
+.product-card:target { border-color: var(--green); }
 .product-card {
   display: flex;
   flex-direction: column;
@@ -199,10 +203,10 @@
 .price-chip {
   display: inline-flex;
   padding: 4px 9px;
-  border: 1px solid color-mix(in srgb, var(--accent, var(--green)) 22%, transparent);
+  border: 1px solid color-mix(in srgb, var(--green) 22%, transparent);
   border-radius: 999px;
-  background: color-mix(in srgb, var(--accent, var(--green)) 9%, transparent);
-  color: var(--accent, var(--green));
+  background: color-mix(in srgb, var(--green) 9%, transparent);
+  color: var(--green);
   font-size: .77rem;
   font-weight: 670;
 }
@@ -247,14 +251,14 @@
   inset: auto 9px 0;
   height: 2px;
   border-radius: 4px 4px 0 0;
-  background: var(--accent);
+  background: var(--green);
   content: "";
 }
 .pricing-tabs .icon-tile { width: 34px; height: 34px; border-radius: 8px; }
 .pricing-tabs .icon-tile svg { width: 18px; height: 18px; }
 .pricing-tabs button strong, .pricing-tabs button small { display: block; }
 .pricing-tabs button strong { color: var(--foreground); font-size: .84rem; font-weight: 680; line-height: 1.2; }
-.pricing-tabs button small { margin-top: 2px; color: var(--accent); font-size: .75rem; }
+.pricing-tabs button small { margin-top: 2px; color: var(--green); font-size: .75rem; }
 .pricing-layout { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); gap: 20px; }
 .pricing-config, .pricing-summary { display: flex; min-width: 0; flex-direction: column; padding: 25px; }
 .pricing-config-heading { display: flex; align-items: flex-start; gap: 13px; margin-bottom: 24px; }
@@ -279,8 +283,8 @@
 .package-option > span strong { font-size: .86rem; font-weight: 670; }
 .package-option > span small { color: var(--muted); font-size: .77rem; }
 .package-option:hover > span { background: var(--surface-raised); }
-.package-option input:checked + span { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, var(--surface)); }
-.package-option input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+.package-option input:checked + span { border-color: var(--green); background: color-mix(in srgb, var(--green) 8%, var(--surface)); }
+.package-option input:focus-visible + span { outline: 2px solid var(--green); outline-offset: 2px; }
 .package-option:only-child { grid-column: 1 / -1; }
 .price-chart { margin-top: 22px; }
 .price-chart h4 { margin-bottom: 1px; }
@@ -297,26 +301,26 @@
   border-radius: 8px;
 }
 .price-bar { display: grid; grid-template-rows: auto 62px auto; justify-items: center; gap: 4px; color: var(--muted); font-size: .75rem; line-height: 1.2; }
-.price-bar i { width: min(36px, 74%); height: var(--bar-size); align-self: end; background: color-mix(in srgb, var(--accent) 26%, var(--surface)); border-radius: 4px 4px 0 0; transition: background-color var(--fast) var(--ease); }
+.price-bar i { width: min(36px, 74%); height: var(--bar-size); align-self: end; background: color-mix(in srgb, var(--green) 26%, var(--surface)); border-radius: 4px 4px 0 0; transition: background-color var(--fast) var(--ease); }
 .price-bar small { font-size: .73rem; text-align: center; }
-.price-bar[data-selected="true"] span { color: var(--accent); font-weight: 680; }
-.price-bar[data-selected="true"] i { background: var(--accent); }
+.price-bar[data-selected="true"] span { color: var(--green); font-weight: 680; }
+.price-bar[data-selected="true"] i { background: var(--green); }
 .pricing-note {
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  border: 1px solid color-mix(in srgb, var(--accent) 19%, var(--border));
+  border: 1px solid color-mix(in srgb, var(--green) 19%, var(--border));
   border-radius: 8px;
   margin-top: auto;
   padding: 11px;
-  background: color-mix(in srgb, var(--accent) 5%, var(--surface));
+  background: color-mix(in srgb, var(--green) 5%, var(--surface));
   color: var(--muted);
   font-size: .85rem;
 }
 .pricing-config fieldset, .price-chart { margin-bottom: 19px; }
-.pricing-note svg { flex: none; color: var(--accent); width: 16px; height: 16px; margin-top: 2px; }
+.pricing-note svg { flex: none; color: var(--green); width: 16px; height: 16px; margin-top: 2px; }
 .pricing-summary {
-  border-color: color-mix(in srgb, var(--accent) 34%, var(--border));
+  border-color: color-mix(in srgb, var(--green) 34%, var(--border));
   background: var(--surface);
 }
 .pricing-summary-top { display: flex; gap: 12px; justify-content: space-between; align-items: center; margin-bottom: 12px; }
@@ -328,12 +332,12 @@
   justify-content: space-between;
   margin: 12px 0 18px;
   padding: 12px;
-  border: 1px solid color-mix(in srgb, var(--accent) 22%, var(--border));
+  border: 1px solid color-mix(in srgb, var(--green) 22%, var(--border));
   border-radius: 9px;
-  background: color-mix(in srgb, var(--accent) 6%, var(--surface));
+  background: color-mix(in srgb, var(--green) 6%, var(--surface));
 }
 .price-total span { display: block; color: var(--muted); font-size: .82rem; }
-.price-total strong { display: block; color: var(--accent); font-size: 2rem; font-weight: 600; line-height: 1.2; letter-spacing: -.02em; }
+.price-total strong { display: block; color: var(--green); font-size: 2rem; font-weight: 600; line-height: 1.2; letter-spacing: -.02em; }
 .pricing-summary .check-list { gap: 8px; margin-bottom: 22px; font-size: .87rem; }
 .pricing-summary .button { margin-top: auto; }
 
@@ -525,7 +529,7 @@
     inset: auto 9px 0;
     height: 2px;
     border-radius: 4px 4px 0 0;
-    background: var(--accent);
+    background: var(--green);
     content: "";
     scale: 0 1;
     transform-origin: left center;

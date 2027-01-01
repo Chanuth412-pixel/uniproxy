@@ -5,11 +5,6 @@
   components inside div.catalog-page.dash-catalog, so it is never matched.
 */
 
-/* One brand green on public catalog pages (no violet or other product tones) */
-main.catalog-page,
-main.catalog-page[data-tone],
-main.catalog-page [data-tone] { --accent: var(--green); }
-
 /* Plain section labels and a flat hero */
 main.catalog-page .eyebrow { padding: 0; background: none; }
 main.catalog-page .catalog-price-intro { background: var(--background); }
@@ -79,9 +74,9 @@ main.catalog-page .segment-options { gap: 2px; }
 main.catalog-page .segment-options .package-option > span { min-height: 34px; padding: 4px 16px; border-radius: 7px; color: var(--muted); }
 main.catalog-page .segment-options .package-option:hover > span:not(#_) { background: none; color: var(--foreground); }
 main.catalog-page .segment-options .package-option input:checked + span:not(#_) {
-  border-color: var(--border);
-  background: var(--surface-raised);
-  color: var(--foreground);
+  border-color: var(--green);
+  background: var(--selected-fill);
+  color: var(--green);
   box-shadow: 0 1px 2px #0002;
 }
 
@@ -98,7 +93,7 @@ main.catalog-page .package-option > span small { font-size: .8rem; }
 main.catalog-page .package-option:hover > span { background: none; border-color: color-mix(in srgb, var(--foreground) 28%, var(--border)); }
 main.catalog-page .package-option input:checked + span {
   border-color: var(--green);
-  background: color-mix(in srgb, var(--green) 6%, var(--surface));
+  background: var(--selected-fill);
   box-shadow: inset 0 0 0 1px var(--green);
 }
 
@@ -199,7 +194,6 @@ main.catalog-page .duration-option .price-total { margin: 14px 0 16px; }
 main.catalog-page .duration-option .price-total strong { font-size: 1.9rem; }
 
 /* Comparison table and cards: one colour, no icons */
-main.catalog-page .catalog-comparison-table thead th[data-tone] { color: var(--foreground); }
 main.catalog-page .catalog-comparison-table a,
 main.catalog-page .compare-card a { color: var(--green); }
 main.catalog-page .compare-card h3 { margin-top: 0; }

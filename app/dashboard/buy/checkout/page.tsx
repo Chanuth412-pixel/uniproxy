@@ -55,8 +55,9 @@ async function DashboardCheckoutSelection({ searchParams, customerId }: Checkout
   const hasDatacenterStock = context.id !== "datacenter" || (stock?.available === true
     && stockCapacity >= Number(context.selection.offer.choices.ips));
   const canCreate = isCustomerTesting() && customerId !== null && catalog.source === "temporary" && hasDatacenterStock;
-  const sandboxCustomerId = (context.id === "ipv6" || context.id === "datacenter") && catalog.source === "catproxies" && catalog.freshness === "fresh"
-    && isSandboxCheckoutEnabled() && isNowPaymentsSandboxConfigured() ? customerId : null;
+  const sandboxCheckoutRequested = isSandboxCheckoutEnabled() && customerId !== null && catalog.source === "catproxies";
+  const sandboxCustomerId = (context.id === "ipv6" || context.id === "datacenter") && catalog.freshness === "fresh"
+    && sandboxCheckoutRequested && isNowPaymentsSandboxConfigured() ? customerId : null;
   const canPayInSandbox = sandboxCustomerId !== null && hasDatacenterStock && !context.quoteNeedsConfirmation;
   const description = sandboxCustomerId
     ? "Sandbox checkout. Use test funds only. Fulfillment is simulated."
@@ -75,7 +76,9 @@ async function DashboardCheckoutSelection({ searchParams, customerId }: Checkout
         : canCreate
           ? <TestOrderSubmit />
           : catalog.source === "catproxies" && !sandboxCustomerId
-            ? <p className="checkout-account-link" role="status">Payments are currently unavailable.</p>
+            ? <p className="checkout-account-link" role="status">{sandboxCheckoutRequested
+              ? "Sandbox payments are unavailable. Contact the preview operator."
+              : "Payments are currently unavailable."}</p>
             : null}
       <ButtonLink href={`${buy}?${selection}#${context.id}`} variant="secondary">Change selection</ButtonLink>
     </CheckoutQuote>

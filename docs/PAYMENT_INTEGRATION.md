@@ -114,8 +114,8 @@ Transient provider lookups retry on subsequent runs. Each callback keeps its att
    CATPROXIES_SELLING_PRICE_POLICY=listed-price-provisional
    ```
 
-3. Start or restart the instance. As a customer, start a new IPv6 or Datacenter checkout and confirm the price. For Datacenter, allocate the full package across the available countries. Select **Pay in sandbox** and confirm the saved payment shows a created invoice at the quoted USD total. Open a new checkout for this check because the callback URL is set when the invoice is created.
-4. Complete the hosted invoice using the NOWPayments sandbox test flow and sandbox funds. Check for a successful IPN POST and a pending sandbox callback in the dry run. Use the reconciliation worker to fetch the provider observation, then the settlement worker to evaluate verified finished payments.
+3. Run `npm.cmd run payments:sandbox:check` from the app working directory. The command reports missing or invalid setting names. Use `npm.cmd run supplier:verify`, the loopback readiness probe and the public unsigned callback probe to check the services themselves. Start or restart the isolated instance. As a customer, start a fresh IPv6 or Datacenter checkout and confirm the price. For Datacenter, allocate the full package across the available countries. Select **Pay in sandbox** and confirm Payment History shows a created invoice at the quoted USD total. Each invoice stores its own callback URL.
+4. Complete the hosted invoice only if NOWPayments offers a sandbox simulation for it. The documented sandbox invoice URL may be on `nowpayments.io`, so use the sandbox API test case below if the hosted page asks for a transfer. Verify a successful signed IPN POST and a pending callback in the dry run. Use the reconciliation worker to fetch the provider observation, then the settlement worker to evaluate verified finished payments.
 
    ```powershell
    npm.cmd run payments:reconcile -- --dry-run
@@ -124,3 +124,25 @@ Transient provider lookups retry on subsequent runs. Each callback keeps its att
    ```
 
 5. Verify that successful settlement shows **Paid** in Orders and Payments. Run `npm.cmd run fulfillment:worker -- --once` against the same isolated environment. Verify the result in My Proxies and verify an available sandbox credential download with the owning account. If settlement requires review, inspect the worker summary and persisted evidence. New provider lookups preserve numeric amounts as exact decimal strings from the HTTP response. Previously recorded evidence containing numeric payment amounts still requires review with `amount_precision_unconfirmed`.
+
+### Simulate payment by invoice through the sandbox API
+
+When a sandbox-hosted invoice offers no test completion control, the provider documents `POST /v1/invoice-payment` with `case` set to `success`. Use the numeric `iid` from the saved invoice link and a test currency enabled in the sandbox account. Run this once per fresh invoice. If the request times out, inspect the sandbox dashboard before trying again. This exercises the provider's API simulation and signed callback. Report hosted browser completion separately. [NOWPayments sandbox API documentation](https://documenter.getpostman.com/view/7907941/T1LSCRHC?version=latest)
+
+```powershell
+$invoiceId = Read-Host 'Numeric iid from the new sandbox invoice URL'
+if ($invoiceId -notmatch '^[1-9][0-9]{0,17}$') { throw 'Use a valid sandbox invoice ID.' }
+$apiKey = Read-Host 'NOWPayments sandbox API key' -AsSecureString
+try {
+    $headers = @{ 'x-api-key' = [System.Net.NetworkCredential]::new('', $apiKey).Password }
+    $body = @{ iid = [long]$invoiceId; pay_currency = 'btc'; case = 'success' } | ConvertTo-Json -Compress
+    Invoke-RestMethod -Uri 'https://api-sandbox.nowpayments.io/v1/invoice-payment' -Method Post `
+        -Headers $headers -ContentType 'application/json' -Body $body -TimeoutSec 15 -MaximumRedirection 0 |
+        Select-Object payment_id, payment_status
+} finally {
+    Remove-Variable headers -ErrorAction SilentlyContinue
+    $apiKey.Dispose()
+}
+```
+
+NOWPayments documents the sandbox as available as-is and no longer synchronized with production. Obtain provider confirmation if the hosted invoice or its documented simulation is unavailable. [NOWPayments sandbox environment notice](https://documenter.getpostman.com/view/7907941/T1LSCRHC?version=latest)

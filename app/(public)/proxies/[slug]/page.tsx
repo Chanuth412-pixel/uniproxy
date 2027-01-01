@@ -54,7 +54,7 @@ export default async function ProductPage({ params }: ProductPageProps) {
 
   const product = products[id];
   return (
-    <main id="main" className="catalog-page product-detail-page" data-tone={product.tone}>
+    <main id="main" className="catalog-page product-detail-page">
       <ProductHero id={id} product={product} />
       {id === "isp" && <ProductLocations id={id} />}
       {id === "datacenter" && <Suspense fallback={<div className="section shell config-unavailable" role="status" aria-busy="true">Loading country availability…</div>}>

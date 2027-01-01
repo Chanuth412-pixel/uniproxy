@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { once } from "node:events";
+import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { createServer as createSocket } from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
@@ -163,6 +164,19 @@ async function enterAccount(page, origin, { email, password, register = false, c
   await page.getByRole("button", { name: register ? "Create account" : "Log in", exact: true }).click();
 }
 
+async function verifyThemePage(page, origin, path, rendered, theme) {
+  const response = await page.goto(origin + path, { waitUntil: "domcontentloaded" });
+  assert.equal(response.status(), 200, path);
+  await rendered(page).waitFor();
+  await page.locator(`html[data-theme="${theme}"]`).waitFor();
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), path);
+}
+
+async function assertGreen(locator, property, theme, pseudo) {
+  const color = await locator.evaluate((element, { property, pseudo }) => getComputedStyle(element, pseudo)[property], { property, pseudo });
+  assert.equal(color, theme === "light" ? "rgb(14, 122, 71)" : "rgb(98, 205, 131)", property);
+}
+
 test("browser isolates customer records and verifies sandbox settlement, delivery and refund", { timeout: 180_000 }, async (t) => {
   const source = new URL(process.env.ORDER_TEST_DATABASE_URL ?? "http://invalid.test");
   assert.ok(["postgresql:", "postgres:"].includes(source.protocol), "Set ORDER_TEST_DATABASE_URL to the isolated order test database");
@@ -210,23 +224,14 @@ test("browser isolates customer records and verifies sandbox settlement, deliver
       const edgePort = await sparePort();
       const hash = execFileSync(caddy, ["hash-password", "--plaintext", randomBytes(16).toString("hex")], { encoding: "utf8", windowsHide: true }).trim();
       callbackOrigin = `http://127.0.0.1:${edgePort}`;
-      edge = launch(["run", "--config", "-", "--adapter", "caddyfile"], process.env, caddy, `{
-        admin off
-        persist_config off
-      }
-      ${callbackOrigin} {
-        @previewProtected {
-          not {
-            method POST
-            path /api/payments/nowpayments/sandbox/ipn
-          }
-        }
-        basic_auth @previewProtected {
-          fixture ${hash}
-        }
-        reverse_proxy 127.0.0.1:${port}
-      }
-      `);
+      const template = await readFile(new URL("../deploy/windows/Caddyfile", import.meta.url), "utf8");
+      const previewSite = template.replace("preview.example.com", callbackOrigin)
+        .replace("127.0.0.1:3001", `127.0.0.1:${port}`)
+        .replace("REPLACE_WITH_AUTH_TRUSTED_PROXY_KEY", randomBytes(32).toString("hex"))
+        .replace(/^(\s*)# (basic_auth[^\r\n]*|\s*preview REPLACE_WITH_BCRYPT_HASH|\})\s*$/gm, "$1$2")
+        .replace("REPLACE_WITH_BCRYPT_HASH", hash);
+      edge = launch(["run", "--config", "-", "--adapter", "caddyfile"], process.env, caddy,
+        `{\nadmin off\npersist_config off\n}\n${previewSite}`);
       for (let tries = 0; tries < 50; tries++) {
         assert.equal(edge.child.exitCode, null, edge.output());
         const reachable = await fetch(callbackOrigin, { signal: AbortSignal.timeout(1000) }).catch(() => null);
@@ -235,6 +240,13 @@ test("browser isolates customer records and verifies sandbox settlement, deliver
       }
       await verifyPreviewGate(callbackOrigin, t.signal);
       await verifyPreviewGate(`${callbackOrigin}/api/payments/nowpayments/sandbox/ipn`, t.signal);
+      const readiness = await fetch(`${callbackOrigin}/api/health/ready`);
+      assert.equal(readiness.status, 404);
+      await readiness.body?.cancel();
+      const sibling = await fetch(`${callbackOrigin}/api/payments/nowpayments/sandbox/other`, { method: "POST" });
+      assert.equal(sibling.status, 401);
+      assert.match(sibling.headers.get("www-authenticate") ?? "", /^Basic/);
+      await sibling.body?.cancel();
     }
     browser = await chromium.launch({ channel: process.env.UNIPROXY_TEST_BROWSER ?? "msedge", chromiumSandbox: true });
 
@@ -242,7 +254,7 @@ test("browser isolates customer records and verifies sandbox settlement, deliver
     const email = "owner@example.com";
     const owner = await openContext(browser, origin);
     const page = await owner.newPage();
-    await page.goto(`${origin}/proxies/datacenter`);
+    await page.goto(`${origin}/proxies/datacenter`, { waitUntil: "domcontentloaded" });
     await page.getByText("100 IPs currently available").waitFor();
     await page.goto(`${origin}/checkout-preview?product=datacenter&plan=datacenter&offer=30.100.100&quoted=2240`);
     await page.getByRole("spinbutton", { name: /United States/ }).fill("100");
@@ -269,7 +281,7 @@ test("browser isolates customer records and verifies sandbox settlement, deliver
           method: "POST", headers: { "Content-Type": "application/json", "x-nowpayments-sig": signature }, body: JSON.stringify(payload),
         });
         assert.equal(response.status, 200);
-        await response.body?.cancel();
+        assert.deepEqual(await response.json(), { received: true });
       }
       await run([...tsx, "scripts/reconcile-payments.ts", "--run-sandbox"], workerEnvironment);
     }
@@ -447,35 +459,65 @@ test("browser isolates customer records and verifies sandbox settlement, deliver
 
     for (const width of [1440, 390]) {
       await page.setViewportSize({ width, height: 900 });
+      await storefrontPage.setViewportSize({ width, height: 900 });
+      await adminPage.setViewportSize({ width, height: 900 });
       await page.goto(`${origin}/dashboard/settings`);
       for (const theme of ["dark", "light"]) {
         await page.getByRole("button", { name: `Use ${theme} theme`, exact: true }).click();
         await page.locator(`html[data-theme="${theme}"]`).waitFor();
-        for (const [path, rendered] of [
-          ["/", () => page.getByRole("heading", { level: 1 })],
-          ["/proxies/datacenter", () => page.getByText("100 IPs currently available")],
-          ["/proxies/ipv6", () => page.getByRole("heading", { level: 1 })],
-          [`/checkout-preview?${selection}&quoted=2240`, () => page.getByTestId("checkout-selling-total")],
-          ["/dashboard", () => page.getByRole("heading", { level: 1 })],
-          ["/dashboard/buy", () => page.getByRole("heading", { level: 1 })],
-          ["/dashboard/orders", () => page.getByText("Refund reported", { exact: true })],
-          ["/dashboard/proxies", () => page.getByText("Delivery suspended", { exact: true })],
-          ["/dashboard/usage", () => page.getByText("Traffic usage measurements are currently unavailable.")],
-          ["/dashboard/support", () => page.getByRole("heading", { name: "Email support" })],
-          ["/dashboard/payments", () => page.getByText("Sandbox", { exact: true })],
-          [`/dashboard/buy/checkout?${selection}&quoted=2240`, () => page.getByTestId("checkout-selling-total")],
-          ["/pricing", () => page.getByRole("tablist")],
-        ]) {
-          await page.goto(origin + path);
-          await rendered().waitFor();
-          await page.locator(`html[data-theme="${theme}"]`).waitFor();
-          assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), path);
+        for (const targetPage of [storefrontPage, adminPage]) {
+          await targetPage.evaluate((current) => localStorage.setItem("uniproxy-theme", current), theme);
         }
-        await page.goto(`${origin}/dashboard/settings`);
+        for (const [path, rendered] of [
+          ["/", heading("Datacenter and IPv6 proxies")],
+          ["/proxies/datacenter", text("100 IPs currently available")],
+          ["/proxies/ipv6", (page) => page.getByRole("heading", { level: 1 })],
+          [`/checkout-preview?${selection}&quoted=2240`, (page) => page.getByTestId("checkout-selling-total")],
+          ["/login", heading("Welcome back")],
+          ["/register", (page) => page.getByRole("button", { name: "Create account", exact: true })],
+          ["/forgot-password", (page) => page.getByRole("heading", { level: 1 })],
+          ["/pricing", (page) => page.getByRole("tablist")],
+        ]) {
+          await verifyThemePage(storefrontPage, liveOrigin, path, rendered, theme);
+        }
+        await assertGreen(storefrontPage.getByRole("tab", { selected: true }), "backgroundColor", theme, "::after");
+        await storefrontPage.getByRole("tab", { selected: true }).press("ArrowRight");
+        await storefrontPage.locator('[role="tab"]:focus-visible').waitFor();
+        await assertGreen(storefrontPage.locator('[role="tab"]:focus-visible'), "outlineColor", theme);
+        await storefrontPage.goto(`${liveOrigin}/login`);
+        await assertGreen(storefrontPage.getByRole("button", { name: "Log in", exact: true }), "backgroundColor", theme);
+        await storefrontPage.getByLabel("Email", { exact: true }).focus();
+        await assertGreen(storefrontPage.getByLabel("Email", { exact: true }), "outlineColor", theme);
+
+        for (const [path, rendered] of [
+          ["/dashboard", (page) => page.getByRole("heading", { level: 1 })],
+          ["/dashboard/buy", (page) => page.getByRole("tab", { selected: true })],
+          ["/dashboard/orders", text("Refund reported")],
+          [`/dashboard/orders/${order.id}`, text(order.reference)],
+          ["/dashboard/proxies", text("Delivery suspended")],
+          ["/dashboard/usage", text("Traffic usage measurements are currently unavailable.")],
+          ["/dashboard/support", heading("Email support")],
+          ["/dashboard/payments", text("Sandbox")],
+          [`/dashboard/buy/checkout?${selection}&quoted=2240`, (page) => page.getByTestId("checkout-selling-total")],
+          ["/dashboard/settings", heading("Account details")],
+        ]) {
+          await verifyThemePage(page, origin, path, rendered, theme);
+          if (path === "/dashboard/buy") {
+            await assertGreen(page.locator(".dash-tabs a[data-active=true]"), "borderBottomColor", theme);
+            await assertGreen(page.getByRole("tab", { selected: true }), "borderTopColor", theme);
+            const addon = page.getByRole("checkbox", { name: "Extra whitelist slots" });
+            await addon.check();
+            await assertGreen(addon, "accentColor", theme);
+          }
+          if (path.startsWith("/dashboard/buy/checkout?")) {
+            await assertGreen(page.getByRole("button", { name: "Pay in sandbox" }), "backgroundColor", theme);
+          }
+        }
+        await verifyThemePage(adminPage, origin, "/admin", heading("Recent payment reviews"), theme);
+        await verifyThemePage(adminPage, origin, "/admin?status=COMPLETED", heading("Simulation complete"), theme);
+        await assertGreen(adminPage.locator('.admin-operations [aria-current="page"]'), "color", theme);
       }
     }
-    await adminPage.setViewportSize({ width: 390, height: 900 });
-    assert.ok(await adminPage.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "Admin tables must scroll inside the page.");
 
     const otherSession = await openContext(browser, origin);
     const oldSessionPage = await otherSession.newPage();
@@ -501,6 +543,10 @@ test("browser isolates customer records and verifies sandbox settlement, deliver
     assert.equal(await database.payment.count(), 2);
     assert.equal(await database.orderFulfillment.count(), 1);
     assert.equal(await database.proxyCredential.count(), 1);
+  } catch (error) {
+    const logs = [app, liveApp].filter(Boolean).map((process) => process.output()).join("\n");
+    if (logs.trim()) t.diagnostic(logs);
+    throw error;
   } finally {
     try {
       await browser?.close();
